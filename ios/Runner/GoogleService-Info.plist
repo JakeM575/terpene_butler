@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq</string>
+	<key>API_KEY</key>
+	<string>AIzaSyBUM-a17Vy7cBCIQZKun2UEOshY59BaaQI</string>
+	<key>GCM_SENDER_ID</key>
+	<string>612686844585</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.terpenebutler.app</string>
+	<key>PROJECT_ID</key>
+	<string>terpene-butler</string>
+	<key>STORAGE_BUCKET</key>
+	<string>terpene-butler.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false/>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false/>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true/>
+	<key>IS_GCM_ENABLED</key>
+	<true/>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true/>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:612686844585:ios:b68926e07b4292454d4fb8</string>
+</dict>
+</plist>

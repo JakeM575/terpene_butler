@@ -8,7 +8,6 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 
 import 'firebase_options.dart';
 import 'services/analytics.dart';
-import 'services/memory_sync_service.dart';
 
 // Screens
 import 'screens/login_screen.dart';
@@ -38,7 +37,8 @@ Future<void> main() async {
       );
       debugPrint('🔥 Firebase initialized (fresh).');
     } else {
-      debugPrint('🔥 Firebase already initialized (${Firebase.apps.first.name}).');
+      debugPrint(
+          '🔥 Firebase already initialized (${Firebase.apps.first.name}).');
     }
   } on FirebaseException catch (e) {
     if (e.code != 'duplicate-app') rethrow; // ignore legit duplicate
@@ -94,7 +94,8 @@ class TerpeneButlerApp extends StatelessWidget {
         'login': (context) => const LoginScreen(),
         'bottom_nav': (context) => const BottomNavScreen(),
         'onboarding_goal': (context) => const OnboardingGoalScreen(),
-        'onboarding_flavor_intro': (context) => const OnboardingFlavorIntroScreen(),
+        'onboarding_flavor_intro': (context) =>
+            const OnboardingFlavorIntroScreen(),
         'flavor_selection': (context) => const FlavorSelectionScreen(),
         'explore_effects': (context) => const ExploreEffectsScreen(),
         'favorites': (context) => const FavoritesScreen(),
@@ -104,37 +105,45 @@ class TerpeneButlerApp extends StatelessWidget {
       // ✅ Any screen that requires `arguments` is handled here
       onGenerateRoute: (settings) {
         switch (settings.name) {
-          case 'strain_detail': {
-            final args = settings.arguments as Map<String, dynamic>?;
-            return MaterialPageRoute(
-              builder: (_) => StrainDetailScreen(strain: args ?? const {}),
-            );
-          }
-          case 'nearby_dispensaries': {
-            final name = (settings.arguments as String?) ?? '';
-            return MaterialPageRoute(
-              builder: (_) => NearbyDispensariesScreen(strainName: name),
-            );
-          }
-          case 'strain_results': {
-            final args = settings.arguments as Map<String, dynamic>?; // { selectedTerpenes: List<String> }
-            final selected = (args?['selectedTerpenes'] as List?)?.cast<String>() ?? const <String>[];
-            return MaterialPageRoute(
-              builder: (_) => StrainResultsScreen(selectedTerpenes: selected),
-            );
-          }
-          case 'concierge_overlay': {
-            final effect = (settings.arguments as String?) ?? '';
-            return MaterialPageRoute(
-              builder: (_) => ConciergeAiOverlayScreen(effect: effect),
-            );
-          }
-          case 'concierge_recommendation': {
-            final effect = (settings.arguments as String?) ?? '';
-            return MaterialPageRoute(
-              builder: (_) => ConciergeRecommendationScreen(effect: effect),
-            );
-          }
+          case 'strain_detail':
+            {
+              final args = settings.arguments as Map<String, dynamic>?;
+              return MaterialPageRoute(
+                builder: (_) => StrainDetailScreen(strain: args ?? const {}),
+              );
+            }
+          case 'nearby_dispensaries':
+            {
+              final name = (settings.arguments as String?) ?? '';
+              return MaterialPageRoute(
+                builder: (_) => NearbyDispensariesScreen(strainName: name),
+              );
+            }
+          case 'strain_results':
+            {
+              final args = settings.arguments as Map<String,
+                  dynamic>?; // { selectedTerpenes: List<String> }
+              final selected =
+                  (args?['selectedTerpenes'] as List?)?.cast<String>() ??
+                      const <String>[];
+              return MaterialPageRoute(
+                builder: (_) => StrainResultsScreen(selectedTerpenes: selected),
+              );
+            }
+          case 'concierge_overlay':
+            {
+              final effect = (settings.arguments as String?) ?? '';
+              return MaterialPageRoute(
+                builder: (_) => ConciergeAiOverlayScreen(effect: effect),
+              );
+            }
+          case 'concierge_recommendation':
+            {
+              final effect = (settings.arguments as String?) ?? '';
+              return MaterialPageRoute(
+                builder: (_) => ConciergeRecommendationScreen(effect: effect),
+              );
+            }
         }
         return null;
       },

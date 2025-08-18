@@ -212,14 +212,14 @@ class _StrainDetailScreenState extends State<StrainDetailScreen> {
   // ---------- Notes (local only; private) ----------
   Future<void> _loadNote() async {
     final prefs = await SharedPreferences.getInstance();
-    final key = 'note_${_sid}';
+    final key = 'note_$_sid';
     final note = prefs.getString(key) ?? '';
     setState(() => _userNote = note);
   }
 
   Future<void> _saveNote(String text) async {
     final prefs = await SharedPreferences.getInstance();
-    final key = 'note_${_sid}';
+    final key = 'note_$_sid';
     await prefs.setString(key, text);
     setState(() => _userNote = text);
   }
@@ -280,7 +280,9 @@ class _StrainDetailScreenState extends State<StrainDetailScreen> {
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) return;
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
     }
     final position = await Geolocator.getCurrentPosition();
     // ignore: avoid_print

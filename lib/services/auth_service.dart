@@ -1,13 +1,13 @@
 // lib/services/auth_service.dart
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in/google_sign_in.dart' as gsi;
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
-  // Use the default GoogleSignIn constructor with scopes
-  final GoogleSignIn _google = GoogleSignIn(
+  // Force the compiler to the real plugin class via alias.
+  final gsi.GoogleSignIn _google = gsi.GoogleSignIn(
     scopes: <String>['email', 'profile'],
   );
 
@@ -18,14 +18,14 @@ class AuthService {
   /// --- Google Sign-In ---
   Future<UserCredential?> signInWithGoogle() async {
     try {
-      final GoogleSignInAccount? googleUser = await _google.signIn();
+      final gsi.GoogleSignInAccount? googleUser = await _google.signIn();
       if (googleUser == null) {
         // user cancelled the picker
         throw Exception('canceled');
       }
 
-      final GoogleSignInAuthentication googleAuth =
-          await googleUser.authentication;
+      final gsi.GoogleSignInAuthentication googleAuth = await
+          googleUser.authentication;
 
       final credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
@@ -36,9 +36,11 @@ class AuthService {
     } on FirebaseAuthException catch (e) {
       switch (e.code) {
         case 'account-exists-with-different-credential':
-          throw Exception('This email is already used by another sign-in method.');
+          throw Exception(
+              'This email is already used by another sign-in method.');
         case 'invalid-credential':
-          throw Exception('Your Google credential is invalid or expired. Please try again.');
+          throw Exception(
+              'Your Google credential is invalid or expired. Please try again.');
         case 'operation-not-allowed':
           throw Exception('Google sign-in is disabled for this project.');
         case 'user-disabled':
@@ -52,7 +54,8 @@ class AuthService {
   }
 
   /// --- Email / Password registration ---
-  Future<UserCredential?> registerWithEmail(String email, String password) async {
+  Future<UserCredential?> registerWithEmail(
+      String email, String password) async {
     try {
       return await _auth.createUserWithEmailAndPassword(
         email: email,
@@ -96,16 +99,12 @@ class AuthService {
 
   /// --- Sign out from Firebase and Google ---
   Future<void> signOut() async {
-    final futures = <Future<void>>[];
-    futures.add(_auth.signOut());
-
+    final futures = <Future<void>>[_auth.signOut()];
     try {
-      // Newer versions don’t use `.isSignedIn()` → just attempt signOut
-      await _google.signOut();
+      futures.add(_google.signOut());
     } catch (_) {
       // ignore platform-specific quirks
     }
-
     await Future.wait(futures);
   }
 

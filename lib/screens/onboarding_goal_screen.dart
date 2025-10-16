@@ -21,6 +21,7 @@ class _OnboardingGoalScreenState extends State<OnboardingGoalScreen> {
     'Creative',
     'Talkative',
     'Sleepy',
+    'Hungry'
   ];
 
   String? selectedGoal;

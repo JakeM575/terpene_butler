@@ -1,6 +1,7 @@
 {
   "projects": {
-    "default": "terpene-butler"
+    "default": "terpene-butler",
+    "terpene-butler": "terpene-butler"
   },
   "targets": {},
   "etags": {}

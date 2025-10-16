@@ -69,7 +69,9 @@ class FirestoreService {
         'displayName': displayName,
         'createdAt': now,
         'updatedAt': now,
+        // Legacy + current fields both present for compatibility
         'selected_effect': null,
+        'selected_effects': <String>[],
         'selected_flavors': <String>[],
         'selected_terpenes': <String>[],
         ...?extra,
@@ -91,9 +93,16 @@ class FirestoreService {
   }
 
   // ---------- Onboarding prefs ----------
+  // Legacy single-effect (kept for back-compat)
   Future<void> setSelectedEffect(String effect, {String? uid}) async {
     final id = _requireUid(uid);
     _debounceUserRootSet(id, {'selected_effect': effect});
+  }
+
+  // Current multi-select effects
+  Future<void> setSelectedEffects(List<String> effects, {String? uid}) async {
+    final id = _requireUid(uid);
+    _debounceUserRootSet(id, {'selected_effects': List<String>.from(effects)});
   }
 
   Future<void> setSelectedFlavors(List<String> flavors, {String? uid}) async {
@@ -124,7 +133,6 @@ class FirestoreService {
     final id = _requireUid(uid);
     final sid = _stableStrainId(strain, strainId);
 
-    // include richer fields so other devices render fully
     await _favoritesCol(id).doc(sid).set({
       'id': sid,
       'name': strain['name'],
@@ -207,6 +215,7 @@ class FirestoreService {
       'viewedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
 
+    // Trim tail beyond `keep`
     final snaps = await recent
         .orderBy('viewedAt', descending: true)
         .get(const GetOptions(source: Source.server));
@@ -227,15 +236,16 @@ class FirestoreService {
   }
 
   // ---------- Local <-> Cloud Sync ----------
-  // NOTE: We push richer fields (name/type/image/description/terpenes/flavors)
-  // so other devices render fully without relying on local catalog.
+  // Push richer fields so other devices render without local catalog.
   Future<void> pushLocalToCloud({String? uid}) async {
     final id = _requireUid(uid);
     final prefs = await SharedPreferences.getInstance();
     final batch = _db.batch();
 
     // Profile bits
-    final effect = prefs.getString('selected_effect');
+    final effectLegacy = prefs.getString('selected_effect');
+    final effects =
+        prefs.getStringList('selected_effects') ?? const <String>[];
     final flavors =
         prefs.getStringList('selected_flavors') ?? const <String>[];
     final terps =
@@ -244,7 +254,9 @@ class FirestoreService {
     batch.set(
       _userDoc(id),
       {
-        if (effect != null) 'selected_effect': effect,
+        if (effectLegacy != null) 'selected_effect': effectLegacy,
+        // Write multi-select as canonical, keep legacy for back-compat readers
+        'selected_effects': effects,
         'selected_flavors': flavors,
         'selected_terpenes': terps,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -328,7 +340,6 @@ class FirestoreService {
   }
 
   // ---------- Sanitation helpers for prefs JSON ----------
-  // Converts Firestore-only types into JSON-safe primitives.
   dynamic _sanitize(dynamic v) {
     if (v is Timestamp) return v.toDate().millisecondsSinceEpoch;
     if (v is GeoPoint) return {'lat': v.latitude, 'lng': v.longitude};
@@ -357,24 +368,31 @@ class FirestoreService {
     // Profile
     final profile = await getUserProfile(uid: id);
     if (profile != null) {
-      final effect = profile['selected_effect'] as String?;
+      // Legacy single
+      final effectLegacy = profile['selected_effect'] as String?;
+      // Canonical multi
+      final effects =
+          (profile['selected_effects'] as List?)?.cast<String>() ?? <String>[];
       final flavors =
           (profile['selected_flavors'] as List?)?.cast<String>() ?? <String>[];
       final terps =
           (profile['selected_terpenes'] as List?)?.cast<String>() ?? <String>[];
 
-      if (effect != null) await prefs.setString('selected_effect', effect);
+      if (effectLegacy != null) {
+        await prefs.setString('selected_effect', effectLegacy);
+      }
+      await prefs.setStringList('selected_effects', effects);
       await prefs.setStringList('selected_flavors', flavors);
       await prefs.setStringList('selected_terpenes', terps);
     }
 
-    // Favorites (sanitize before JSON)
+    // Favorites
     final favSnaps =
         await _favoritesCol(id).orderBy('createdAt', descending: true).get();
     final favList = _sanitizeDocs(favSnaps.docs);
     await prefs.setString('favorites', jsonEncode(favList));
 
-    // Ratings (already plain)
+    // Ratings
     final ratingSnaps = await _ratingsCol(id).get();
     final ratingMap = <String, double>{
       for (final d in ratingSnaps.docs)
@@ -382,7 +400,7 @@ class FirestoreService {
     };
     await prefs.setString('strain_ratings', jsonEncode(ratingMap));
 
-    // Recently viewed (sanitize before JSON)
+    // Recently viewed
     final recentSnaps = await _recentCol(id)
         .orderBy('viewedAt', descending: true)
         .limit(30)

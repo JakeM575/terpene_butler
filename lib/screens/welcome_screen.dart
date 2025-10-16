@@ -1,13 +1,14 @@
 // lib/screens/welcome_screen.dart
-import 'dart:convert';
 
+import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'bottom_nav_screen.dart';
-import 'login_screen.dart';
+// NOTE: We navigate by named routes only.
+// Make sure these are registered in main.dart:
+// '/login', '/onboarding_flavor_intro', '/bottom_nav', '/favorites'
 
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -18,7 +19,7 @@ class WelcomeScreen extends StatefulWidget {
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
   List<Map<String, dynamic>> recentlyViewed = [];
-  bool _navigating = false; // prevents double navigation
+  bool _navigating = false; // prevents double taps while routing
 
   @override
   void initState() {
@@ -44,47 +45,43 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         });
       }
     } catch (_) {
-      // ignore bad local json
+      // ignore malformed local JSON
     }
   }
 
   Future<void> _navigateNext() async {
-    if (_navigating) return; // debounce
-    _navigating = true;
+    if (_navigating) return;
+    setState(() => _navigating = true);
 
-    HapticFeedback.lightImpact();
+    try {
+      HapticFeedback.lightImpact();
 
-    final prefs = await SharedPreferences.getInstance();
-    // Mark that the user has seen Welcome (lets us skip it after first view)
-    await prefs.setBool('has_seen_welcome', true);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('has_seen_welcome', true);
 
-    final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
-    final user = FirebaseAuth.instance.currentUser;
+      final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
+      final user = FirebaseAuth.instance.currentUser;
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    // 1) Not logged in -> go to Login
-    if (user == null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
-      ).then((_) => _navigating = false);
-      return;
+      // 1) Not logged in -> Login
+      if (user == null) {
+        await Navigator.pushNamed(context, '/login');
+        return;
+      }
+
+      // 2) Logged in but onboarding not complete -> AI flavor intro
+      //    (Do NOT send to Explore; Explore happens once after Flavor Selection)
+      if (!onboardingComplete) {
+        await Navigator.pushNamed(context, '/onboarding_flavor_intro');
+        return;
+      }
+
+      // 3) Fully ready -> Bottom nav home
+      Navigator.pushReplacementNamed(context, '/bottom_nav');
+    } finally {
+      if (mounted) setState(() => _navigating = false);
     }
-
-    // 2) Logged in but onboarding not complete -> onboarding flow
-    if (!onboardingComplete) {
-      Navigator.pushNamed(context, 'onboarding_goal')
-          .then((_) => _navigating = false);
-      return;
-    }
-
-    // 3) Fully ready -> home
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const BottomNavScreen()),
-    );
-    // no need to reset _navigating after replacement
   }
 
   @override
@@ -97,7 +94,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.favorite_border, color: Color(0xFFC5A253)),
-            onPressed: () => Navigator.pushNamed(context, 'favorites'),
+            onPressed: () => Navigator.pushNamed(context, '/favorites'),
+            tooltip: 'Favorites',
           ),
         ],
       ),
@@ -164,25 +162,28 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const Spacer(),
-                  ElevatedButton(
-                    onPressed: _navigateNext,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFC5A253),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 14,
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: _navigateNext,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFC5A253),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 32,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                    ),
-                    child: const Text(
-                      'Experience Cannabis',
-                      style: TextStyle(
-                        fontFamily: 'PlayfairDisplay',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.black,
+                      child: const Text(
+                        'Experience Cannabis',
+                        style: TextStyle(
+                          fontFamily: 'PlayfairDisplay',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.black,
+                        ),
                       ),
                     ),
                   ),

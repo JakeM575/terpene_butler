@@ -1,0 +1,21 @@
+{
+  "dependencies": {
+    "firebase-admin": "^13.5.0",
+    "node-fetch": "^3.3.2",
+    "sharp": "^0.34.3",
+    "slugify": "^1.6.6"
+  },
+  "name": "terpene_butler",
+  "version": "1.0.0",
+  "description": "A new Flutter project.",
+  "main": "update_cards.js",
+  "directories": {
+    "lib": "lib"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

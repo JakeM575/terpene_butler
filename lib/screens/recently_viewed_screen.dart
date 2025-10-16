@@ -1,16 +1,178 @@
 // lib/screens/recently_viewed_screen.dart
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/firestore_service.dart';
 import 'login_screen.dart';
+import 'package:terpene_butler/models/strain_data.dart';
 
-class RecentlyViewedScreen extends StatelessWidget {
+class RecentlyViewedScreen extends StatefulWidget {
   const RecentlyViewedScreen({super.key});
 
+  @override
+  State<RecentlyViewedScreen> createState() => _RecentlyViewedScreenState();
+}
+
+class _RecentlyViewedScreenState extends State<RecentlyViewedScreen> {
   static const _gold = Color(0xFFC5A253);
 
+  final _items = <Map<String, dynamic>>[];
+  StreamSubscription<List<Map<String, dynamic>>>? _sub;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  // ---------- Helpers ----------
+  String _sidFor(Map<String, dynamic> s) {
+    final raw = (s['id'] ?? s['name'] ?? '').toString();
+    return raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'\s+'), '_')
+        .replaceAll(RegExp(r'[^a-z0-9_]+'), '');
+  }
+
+  Map<String, dynamic> _hydrateByNameOrSid(Map<String, dynamic> raw) {
+    // If the raw item already looks complete, return it
+    if ((raw['name'] ?? '').toString().trim().isNotEmpty &&
+        (raw['image'] ?? '').toString().trim().isNotEmpty) {
+      return Map<String, dynamic>.from(raw);
+    }
+
+    final sid = _sidFor(raw);
+    final nameLower = (raw['name'] ?? '').toString().trim().toLowerCase();
+
+    for (final s in strainData) {
+      final sidMatch = _sidFor(Map<String, dynamic>.from(s)) == sid;
+      final nameMatch =
+          (s['name'] ?? '').toString().trim().toLowerCase() == nameLower &&
+          nameLower.isNotEmpty;
+      if (sidMatch || nameMatch) {
+        final base = Map<String, dynamic>.from(s);
+        // overlay anything present in raw
+        base.addAll(Map<String, dynamic>.from(raw));
+        return base;
+      }
+    }
+
+    // Minimal fallback
+    return {
+      'id': sid,
+      'name': (raw['name'] ?? 'Unnamed Strain').toString(),
+      'type': (raw['type'] ?? 'Unknown Type').toString(),
+      'image': (raw['image'] ?? 'og-kush.jpg').toString(),
+      'description':
+          (raw['description'] ?? 'Recently viewed strain.').toString(),
+      'terpenes': List<String>.from(raw['terpenes'] ?? const <String>[]),
+      'flavors': List<String>.from(raw['flavors'] ?? const <String>[]),
+      'effects': List<String>.from(raw['effects'] ?? const <String>[]),
+    };
+  }
+
+  Map<String, dynamic> _extractStrain(Map<String, dynamic> entry) {
+    // Handle shapes: { strain: {...} } OR {... full strain ...}
+    final s = entry['strain'];
+    if (s is Map) return Map<String, dynamic>.from(s);
+    return Map<String, dynamic>.from(entry);
+  }
+
+  String _commaList(dynamic v) {
+    if (v == null) return '';
+    if (v is List) {
+      return v.map((e) => e.toString()).where((e) => e.isNotEmpty).join(', ');
+    }
+    return v.toString();
+  }
+
+  // ---------- Data binding ----------
+  Future<void> _bind() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _items.clear();
+    });
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      // Not logged in → load local mirror
+      await _loadLocal();
+      _loading = false;
+      if (mounted) setState(() {});
+      return;
+    }
+
+    _sub?.cancel();
+    _sub = FirestoreService.instance.recentlyViewedStream(uid: uid).listen(
+      (cloud) async {
+        final list = cloud
+            .map(_extractStrain)
+            .map(_hydrateByNameOrSid)
+            .toList();
+        if (!mounted) return;
+        setState(() {
+          _items
+            ..clear()
+            ..addAll(list);
+          _loading = false;
+          _error = null;
+        });
+        // Keep a local mirror in case user goes offline later
+        await _saveLocalMirror(list);
+      },
+      onError: (_) async {
+        await _loadLocal();
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = 'offline';
+        });
+      },
+    );
+  }
+
+  Future<void> _loadLocal() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('recently_viewed_strains');
+    final list = <Map<String, dynamic>>[];
+    if (raw != null) {
+      try {
+        final decoded = json.decode(raw);
+        final mapped = List<Map<String, dynamic>>.from(
+          (decoded as List).map((e) => Map<String, dynamic>.from(e)),
+        );
+        for (final m in mapped) {
+          list.add(_hydrateByNameOrSid(m));
+        }
+      } catch (_) {}
+    }
+    _items
+      ..clear()
+      ..addAll(list);
+  }
+
+  Future<void> _saveLocalMirror(List<Map<String, dynamic>> list) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('recently_viewed_strains', json.encode(list));
+  }
+
+  Future<void> _refresh() async => _bind();
+
+  // ---------- UI ----------
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -41,79 +203,64 @@ class RecentlyViewedScreen extends StatelessWidget {
           ),
         ),
         child: uid == null
-            ? _LoggedOutView()
-            : StreamBuilder<List<Map<String, dynamic>>>(
-                stream: FirestoreService.instance.recentlyViewedStream(uid: uid),
-                builder: (context, snap) {
-                  if (snap.hasError) {
-                    return const _ErrorView(
-                      message:
-                          'Unable to load recently viewed. Check connection & permissions.',
-                    );
-                  }
-                  if (!snap.hasData) {
-                    return const Center(
-                      child: CircularProgressIndicator(color: _gold),
-                    );
-                  }
-                  final items = snap.data!;
-                  if (items.isEmpty) {
-                    return const _EmptyView();
-                  }
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, i) {
-                      final entry = items[i];
+            ? const _LoggedOutView()
+            : RefreshIndicator(
+                onRefresh: _refresh,
+                child: _loading
+                    ? const Center(
+                        child: CircularProgressIndicator(color: _gold),
+                      )
+                    : _items.isEmpty
+                        ? const _EmptyView()
+                        : ListView.separated(
+                            padding:
+                                const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                            itemCount: _items.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, i) {
+                              final strain = _items[i];
 
-                      // Common shapes: either whole strain map or nested under 'strain'
-                      final strain = _extractStrain(entry);
+                              final name = (strain['name'] ??
+                                      strain['title'] ??
+                                      'Unknown')
+                                  .toString();
+                              final image = (strain['image'] ??
+                                      strain['imageUrl'] ??
+                                      '')
+                                  .toString();
+                              final terps =
+                                  _commaList(strain['terpenes']);
+                              final flavors =
+                                  _commaList(strain['flavors']);
+                              final effect = (strain['effect'] ??
+                                      strain['primaryEffect'] ??
+                                      '')
+                                  .toString();
 
-                      final name = (strain['name'] ?? strain['title'] ?? 'Unknown').toString();
-                      final image = (strain['image'] ?? strain['imageUrl'] ?? '').toString();
-                      final terps = _commaList(strain['terpenes']);
-                      final flavors = _commaList(strain['flavors']);
-                      final effect = (strain['effect'] ?? strain['primaryEffect'] ?? '').toString();
-
-                      return _StrainCard(
-                        name: name,
-                        imagePathOrUrl: image,
-                        terpenes: terps,
-                        flavors: flavors,
-                        effect: effect,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          // Pass the full strain map to detail; guard non-empty
-                          Navigator.pushNamed(
-                            context,
-                            'strain_detail',
-                            arguments: strain.isEmpty ? {'name': name} : strain,
-                          );
-                        },
-                      );
-                    },
-                  );
-                },
+                              return _StrainCard(
+                                name: name,
+                                imagePathOrUrl: image,
+                                terpenes: terps,
+                                flavors: flavors,
+                                effect: effect,
+                                onTap: () async {
+                                  HapticFeedback.selectionClick();
+                                  // Prefer named route (matches main.dart)
+                                  await Navigator.pushNamed(
+                                    context,
+                                    '/strain_detail', // ✅ correct route
+                                    arguments: strain,
+                                  );
+                                  // Rebind to refresh the list (if user made changes)
+                                  await _bind();
+                                },
+                              );
+                            },
+                          ),
               ),
       ),
     );
-  }
-
-  static Map<String, dynamic> _extractStrain(Map<String, dynamic> entry) {
-    // Handle shapes:
-    // { strain: {...} } OR {... full strain ...}
-    final s = entry['strain'];
-    if (s is Map) {
-      return Map<String, dynamic>.from(s);
-    }
-    return Map<String, dynamic>.from(entry);
-  }
-
-  static String _commaList(dynamic v) {
-    if (v == null) return '';
-    if (v is List) return v.map((e) => e.toString()).where((e) => e.isNotEmpty).join(', ');
-    return v.toString();
   }
 }
 
@@ -137,20 +284,13 @@ class _StrainCard extends StatelessWidget {
   static const _gold = Color(0xFFC5A253);
 
   ImageProvider? _imageProvider() {
-    // Nothing? we'll try a name-based fallback below via _thumbnail()
     if (imagePathOrUrl.trim().isEmpty) return null;
 
     final v = imagePathOrUrl.trim();
-
-    // Full network URL
     if (v.startsWith('http')) return NetworkImage(v);
-
-    // Already a full assets path
     if (v.startsWith('assets/')) return AssetImage(v);
-
-   // Bare filename (e.g., "og-kush.jpg"): prepend the strains folder
-   return AssetImage('assets/images/strains/$v');
- }
+    return AssetImage('assets/images/strains/$v');
+  }
 
   Widget _placeholder() => const Center(
         child: Icon(Icons.local_florist, color: _gold, size: 28),
@@ -167,7 +307,6 @@ class _StrainCard extends StatelessWidget {
         width: 88,
         height: 88,
         fit: BoxFit.cover,
-        // Loader for network images
         loadingBuilder: (context, child, progress) {
           if (progress == null) return child;
           return const Center(
@@ -178,7 +317,6 @@ class _StrainCard extends StatelessWidget {
             ),
           );
         },
-        // Fallback if asset/URL fails
         errorBuilder: (context, error, stack) => _placeholder(),
       ),
     );
@@ -343,15 +481,17 @@ class _LoggedOutView extends StatelessWidget {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFC5A253),
+                backgroundColor: const Color(0xFFC5A253), // replace _gold with direct color
                 foregroundColor: Colors.black,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: const Text(
                 'Log In',
                 style: TextStyle(fontFamily: 'PlayfairDisplay'),
               ),
-            ),
+            )
           ],
         ),
       ),

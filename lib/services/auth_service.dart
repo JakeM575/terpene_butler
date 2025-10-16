@@ -1,117 +1,70 @@
 // lib/services/auth_service.dart
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_sign_in/google_sign_in.dart' as gsi;
+import 'package:google_sign_in/google_sign_in.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final GoogleSignIn _signIn = GoogleSignIn.instance; // v7 singleton
 
-  // Force the compiler to the real plugin class via alias.
-  final gsi.GoogleSignIn _google = gsi.GoogleSignIn(
-    scopes: <String>['email', 'profile'],
-  );
+  /// Initialize Google Sign-In (v7 requires explicit init before use).
+  Future<void> initGoogleSignIn({
+    String? iosClientId,
+    String? serverClientId,
+    String? hostedDomain,
+    String? nonce,
+  }) async {
+    await _signIn.initialize(
+      clientId: iosClientId,
+      serverClientId: serverClientId,
+      hostedDomain: hostedDomain,
+      nonce: nonce,
+    );
+  }
 
   // --- Current user + stream ---
   User? get currentUser => _auth.currentUser;
   Stream<User?> get user => _auth.authStateChanges();
 
-  /// --- Google Sign-In ---
+  /// Google Sign-In (v7 flow)
   Future<UserCredential?> signInWithGoogle() async {
-    try {
-      final gsi.GoogleSignInAccount? googleUser = await _google.signIn();
-      if (googleUser == null) {
-        // user cancelled the picker
-        throw Exception('canceled');
-      }
+    // Try lightweight (silent) authentication first.
+    GoogleSignInAccount? account =
+        await _signIn.attemptLightweightAuthentication();
 
-      final gsi.GoogleSignInAuthentication googleAuth = await
-          googleUser.authentication;
-
-      final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-
-      return await _auth.signInWithCredential(credential);
-    } on FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'account-exists-with-different-credential':
-          throw Exception(
-              'This email is already used by another sign-in method.');
-        case 'invalid-credential':
-          throw Exception(
-              'Your Google credential is invalid or expired. Please try again.');
-        case 'operation-not-allowed':
-          throw Exception('Google sign-in is disabled for this project.');
-        case 'user-disabled':
-          throw Exception('This account has been disabled.');
-        default:
-          rethrow;
-      }
-    } catch (e) {
-      rethrow;
-    }
-  }
-
-  /// --- Email / Password registration ---
-  Future<UserCredential?> registerWithEmail(
-      String email, String password) async {
-    try {
-      return await _auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-    } on FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'email-already-in-use':
-          throw Exception('That email is already in use.');
-        case 'invalid-email':
-          throw Exception('Please enter a valid email address.');
-        case 'weak-password':
-          throw Exception('Please choose a stronger password.');
-        default:
-          rethrow;
+    // If not signed in, do interactive auth if supported.
+    if (account == null) {
+      if (_signIn.supportsAuthenticate()) {
+        account = await _signIn.authenticate();
+      } else {
+        throw Exception('Interactive Google auth not supported on this platform.');
       }
     }
-  }
 
-  /// --- Email / Password login ---
-  Future<UserCredential?> loginWithEmail(String email, String password) async {
-    try {
-      return await _auth.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-    } on FirebaseAuthException catch (e) {
-      switch (e.code) {
-        case 'invalid-email':
-          throw Exception('Please enter a valid email address.');
-        case 'user-disabled':
-          throw Exception('This account has been disabled.');
-        case 'user-not-found':
-        case 'wrong-password':
-          throw Exception('Incorrect email or password.');
-        default:
-          rethrow;
-      }
+    final auth = account.authentication; // v7 exposes idToken
+    if (auth.idToken == null) {
+      throw Exception('Google Sign-In failed: missing idToken');
     }
+
+    final cred = GoogleAuthProvider.credential(idToken: auth.idToken);
+    return _auth.signInWithCredential(cred);
   }
 
-  /// --- Sign out from Firebase and Google ---
+  /// Sign out from Firebase and Google
   Future<void> signOut() async {
-    final futures = <Future<void>>[_auth.signOut()];
-    try {
-      futures.add(_google.signOut());
-    } catch (_) {
-      // ignore platform-specific quirks
-    }
-    await Future.wait(futures);
+    await _auth.signOut();
+    await _signIn.signOut();
   }
 
-  /// --- Helpers ---
+  /// Email / Password auth
+  Future<UserCredential?> registerWithEmail(String email, String password) =>
+      _auth.createUserWithEmailAndPassword(email: email, password: password);
+
+  Future<UserCredential?> loginWithEmail(String email, String password) =>
+      _auth.signInWithEmailAndPassword(email: email, password: password);
+
+  /// Helper: current ID token
   Future<String?> getIdToken({bool forceRefresh = false}) async {
     return await _auth.currentUser?.getIdToken(forceRefresh);
   }
-
-  String? get currentUserId => _auth.currentUser?.uid;
 }

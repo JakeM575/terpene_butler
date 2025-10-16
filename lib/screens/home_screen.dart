@@ -1,3 +1,4 @@
+// lib/screens/home_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +13,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const gold = Color(0xFFC5A253);
+
   String greeting = '';
   String? effect;
   List<String> flavors = [];
@@ -57,6 +60,64 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  // --- Image helpers (URL | asset | placeholder) ---
+  bool _hasImage(Map<String, dynamic> m) {
+    final img = (m['image'] ?? '').toString();
+    return (m['hasImage'] == true) || img.startsWith('http') || img.isNotEmpty;
+  }
+
+  Widget _placeholderThumb(String name, {double w = 100, double h = 100}) {
+    return Container(
+      width: w,
+      height: h,
+      decoration: const BoxDecoration(
+        color: Colors.black,
+        image: DecorationImage(
+          image: AssetImage('assets/images/monogram_leaf_only_dark.png'),
+          fit: BoxFit.cover,
+          opacity: 0.25,
+        ),
+      ),
+      alignment: Alignment.bottomLeft,
+      padding: const EdgeInsets.all(8),
+      child: Text(
+        name,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: gold,
+          fontFamily: 'PlayfairDisplay',
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
+  Widget _thumb(Map<String, dynamic> strain, {double w = 100, double h = 100}) {
+    final name = (strain['name'] ?? '').toString();
+    final img = (strain['image'] ?? '').toString();
+    final isUrl = img.startsWith('http');
+    final has = _hasImage(strain) && img.isNotEmpty;
+
+    if (!has) return _placeholderThumb(name, w: w, h: h);
+
+    final provider = isUrl
+        ? NetworkImage(img)
+        : AssetImage('assets/images/strains/$img') as ImageProvider;
+
+    return Image(
+      image: provider,
+      width: w,
+      height: h,
+      fit: BoxFit.cover,
+      errorBuilder: (context, _, __) => _placeholderThumb(name, w: w, h: h),
+      loadingBuilder: (context, child, progress) =>
+          progress == null ? child : _placeholderThumb(name, w: w, h: h),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -70,7 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
             fontSize: 20,
             fontFamily: 'PlayfairDisplay',
             fontWeight: FontWeight.bold,
-            color: Color(0xFFC5A253),
+            color: gold,
           ),
         ),
       ),
@@ -91,7 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 fontFamily: 'PlayfairDisplay',
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFFC5A253),
+                color: gold,
               ),
             ),
             const SizedBox(height: 10),
@@ -108,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 fontFamily: 'PlayfairDisplay',
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFFC5A253),
+                color: gold,
               ),
             ),
             const SizedBox(height: 10),
@@ -126,13 +187,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ElevatedButton.icon(
               onPressed: () {
                 HapticFeedback.lightImpact();
-                Navigator.pushNamed(context, 'concierge_recommendation',
+                Navigator.pushNamed(context, '/concierge_recommendation',
                     arguments: {'effect': effect});
               },
               icon: const Icon(Icons.auto_awesome),
               label: const Text('Your Butler Recommends'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFC5A253),
+                backgroundColor: gold,
                 foregroundColor: Colors.black,
                 padding:
                     const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
@@ -147,7 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 fontFamily: 'PlayfairDisplay',
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFFC5A253),
+                color: gold,
               ),
             ),
             const SizedBox(height: 12),
@@ -173,12 +234,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildStrainCard(Map<String, dynamic> strain) {
-    final image = strain['image'] ?? 'og-kush.jpg';
-    final name = strain['name'] ?? 'Unnamed';
-    final type = strain['type'] ?? 'Unknown';
+    final name = (strain['name'] ?? 'Unnamed').toString();
+    final type = (strain['type'] ?? 'Unknown').toString();
 
     return GestureDetector(
       onTap: () {
+        HapticFeedback.selectionClick();
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -191,20 +252,14 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           color: Colors.grey.shade900,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-              color: const Color(0xFFC5A253).withOpacity(0.4), width: 1),
+          border: Border.all(color: gold.withOpacity(0.4), width: 1),
         ),
         child: Row(
           children: [
             ClipRRect(
               borderRadius:
                   const BorderRadius.horizontal(left: Radius.circular(12)),
-              child: Image.asset(
-                'assets/images/strains/$image',
-                width: 100,
-                height: 100,
-                fit: BoxFit.cover,
-              ),
+              child: _thumb(strain, w: 100, h: 100),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -216,6 +271,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Text(
                       name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 16,
                         color: Colors.white,
@@ -226,6 +283,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 6),
                     Text(
                       type,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 13,
                         color: Colors.white70,
@@ -243,9 +302,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildDailyPick() {
+    // Use placeholder by default (no asset dependency). If you later
+    // set a real image URL or asset filename, it will render automatically.
     return _buildStrainCard({
       'name': 'Permanent Marker',
-      'image': 'permanent-marker.jpg',
+      'image': '', // empty -> placeholder
+      'hasImage': false,
       'type': 'Hybrid',
       'terpenes': ['Limonene', 'Caryophyllene', 'Linalool'],
       'description':

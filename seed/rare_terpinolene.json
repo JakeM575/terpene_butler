@@ -1,0 +1,21 @@
+{
+  "fields": {
+    "art": { "mapValue": { "fields": {
+      "front_url": { "stringValue": "https://firebasestorage.googleapis.com/v0/b/terpene-butler.firebasestorage.app/o/cards%2Fterpinolene_front.jpg?alt=media" },
+      "back_url":  { "stringValue": "https://firebasestorage.googleapis.com/v0/b/terpene-butler.firebasestorage.app/o/cards%2Fterpinolene_back.jpg?alt=media" }
+    }}},
+    "drop_status": { "stringValue": "live" },
+    "edition":     { "stringValue": "No. 001/250" },
+    "enabled":     { "booleanValue": true },
+    "meta": { "mapValue": { "fields": {
+      "short_caption": { "stringValue": "Citrus & Pine." },
+      "slug":          { "stringValue": "rare-terpinolene" },
+      "name":          { "stringValue": "Rare Terpinolene" },
+      "rarity":        { "stringValue": "Rare" },
+      "terpene":       { "stringValue": "terpinolene" },
+      "total_supply":  { "integerValue": 250 }
+    }}},
+    "next_serial":  { "integerValue": 1 },
+    "minted_count": { "integerValue": 0 }
+  }
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "limonene",
+    "name": "Limonene",
+    "family": "Citrus",
+    "flavor": "Lemon, orange",
+    "notes": "Bright, zesty",
+    "common": "Uplift, mood"
+  },
+  {
+    "id": "linalool",
+    "name": "Linalool",
+    "family": "Floral",
+    "flavor": "Lavender",
+    "notes": "Soft, soothing",
+    "common": "Calm, relax"
+  },
+  {
+    "id": "myrcene",
+    "name": "Myrcene",
+    "family": "Earthy",
+    "flavor": "Herbal, musky",
+    "notes": "Hoppy, grounding",
+    "common": "Relax, body"
+  },
+  {
+    "id": "pinene",
+    "name": "Pinene",
+    "family": "Pine",
+    "flavor": "Pine needle",
+    "notes": "Crisp, resinous",
+    "common": "Focus, alert"
+  },
+  {
+    "id": "caryophyllene",
+    "name": "Caryophyllene",
+    "family": "Earthy",
+    "flavor": "Pepper, spice",
+    "notes": "Woody, warm",
+    "common": "Comfort, balance"
+  },
+  {
+    "id": "terpinolene",
+    "name": "Terpinolene",
+    "family": "Pine",
+    "flavor": "Pine, herbal, citrus",
+    "notes": "Fresh, slightly sweet; common in sativa-leaning profiles.",
+    "common": "Uplift, focus"
+  }
+]

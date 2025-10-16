@@ -3,18 +3,29 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/services.dart'; // input formatters
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// analytics helper
+// NEW: location + reverse geocode
+import 'package:geolocator/geolocator.dart';
+import 'package:geocoding/geocoding.dart';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../widgets/nearby_zip_fallback_card.dart';
 import '../services/analytics.dart';
 
-/// Supported menu providers (for deep links / formatting)
+// Provider-agnostic service + models
+import '../services/dispensary/dispensary_service.dart';
+
+// menu/provider links helper
+import '../utils/links.dart';
+
 enum MenuProvider { jane, dutchie, weedmaps, leafly, unknown }
 
 class NearbyDispensariesScreen extends StatefulWidget {
-  final String strainName;
-
+  final String strainName; // passed via route arguments
   const NearbyDispensariesScreen({super.key, required this.strainName});
 
   @override
@@ -23,16 +34,29 @@ class NearbyDispensariesScreen extends StatefulWidget {
 }
 
 class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
+  // --- UI state ---
   final TextEditingController _zipController = TextEditingController();
-  final Map<String, Map<String, dynamic>> _detailsCache = {}; // id -> details
-  List<Map<String, dynamic>> _dispensaries = [];
-  bool isLoading = false;
-  String? _error;
+  final List<Map<String, dynamic>> _dispensaries = <Map<String, dynamic>>[];
 
-  // ---- Config ----
-  // TODO: Move this key server-side (Cloud Function proxy) before public beta
-  static const String _yelpApiKey =
-      'FbIZGew9TC2KXUR--7MbAv-8f6TUnF-Za-P6VDSorFGpuJQewjxSx_fiYrpv2m3HA37xM1MGpmES1ZHoRxm7fNZ0vBTIuooAdX0TlHgYM0ncGLHixFMIoENf80yKaHYx';
+  bool isLoading = false;
+  String? _fatalError; // 'PROVIDER_DISABLED' | 'TIMEOUT' | 'GENERIC' | custom
+  bool _gotIt = false;
+
+  // Remember last searched ZIP (for "Open in Maps" CTA)
+  String? _lastZip;
+
+  // --- Provider facade ---
+  late DispensaryService _svc;
+  bool _svcReady = false;
+
+  // --- One-time bootstrap guard ---
+  bool _didBootstrap = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initSvc();
+  }
 
   @override
   void dispose() {
@@ -40,361 +64,310 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
     super.dispose();
   }
 
-  // ---- Distance helper ----
-  String _formatDistance(num? meters, {bool metric = false}) {
-    if (meters == null) return '';
-    if (metric) {
-      final km = meters / 1000.0;
-      return km < 1 ? '${meters.toStringAsFixed(0)} m' : '${km.toStringAsFixed(1)} km';
-    } else {
-      final miles = meters * 0.000621371;
-      return '${miles.toStringAsFixed(miles < 10 ? 1 : 0)} mi';
+  // ---------- Safe launch helpers ----------
+  Future<bool> _safeLaunch(Uri uri,
+      {LaunchMode mode = LaunchMode.externalApplication}) async {
+    try {
+      if (await canLaunchUrl(uri)) {
+        return await launchUrl(uri, mode: mode);
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Uri _withHttpScheme(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return Uri.parse('about:blank');
+    final hasScheme =
+        RegExp(r'^[a-zA-Z][a-zA-Z0-9+\-.]*://').hasMatch(trimmed);
+    return Uri.parse(hasScheme ? trimmed : 'https://$trimmed');
+  }
+
+  // ---------- Service init ----------
+  Future<void> _initSvc() async {
+    try {
+      _svc = await DispensaryService.create(); // picks provider via Remote Config
+      if (!mounted) return;
+      setState(() => _svcReady = true);
+      await _bootstrap();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _svcReady = false;
+        _fatalError = 'PROVIDER_DISABLED';
+      });
     }
   }
 
-  // ---- Time formatting (HHmm -> h:mm AM/PM) ----
-  String _formatHHmm(String hhmm) {
-    if (hhmm.length != 4) return hhmm;
-    final h = int.tryParse(hhmm.substring(0, 2)) ?? 0;
-    final m = int.tryParse(hhmm.substring(2)) ?? 0;
-    final period = h >= 12 ? 'PM' : 'AM';
-    final h12 = (h % 12 == 0) ? 12 : (h % 12);
-    return '$h12:${m.toString().padLeft(2, '0')} $period';
+  // ---------- Helpers ----------
+  Future<void> _openMapsForZip(String zip) async {
+    final q = Uri.encodeComponent('dispensary $zip');
+    final uri =
+        Uri.parse('https://www.google.com/maps/search/?api=1&query=$q');
+    await _safeLaunch(uri);
   }
 
-  // ---- Maps / Calls / Websites ----
-  Future<void> _openDirections(double lat, double lon, {String? label}) async {
+  Future<void> _openDirections(double lat, double lon,
+      {String? label}) async {
     final encoded = Uri.encodeComponent(label ?? 'Destination');
     Analytics.i.directionsTapped(label ?? 'unknown');
 
     if (Platform.isIOS) {
-      final apple = Uri.parse('maps://?daddr=$lat,$lon&q=$encoded');
-      if (await canLaunchUrl(apple)) {
-        await launchUrl(apple, mode: LaunchMode.externalApplication);
+      if (await _safeLaunch(Uri.parse('maps://?daddr=$lat,$lon&q=$encoded'))) {
         return;
       }
-      await launchUrl(
-        Uri.parse('https://maps.apple.com/?daddr=$lat,$lon&q=$encoded'),
-        mode: LaunchMode.externalApplication,
-      );
-      return;
+      if (await _safeLaunch(
+          Uri.parse('https://maps.apple.com/?daddr=$lat,$lon&q=$encoded'))) {
+        return;
+      }
     }
 
     final geo = Uri.parse('geo:$lat,$lon?q=$lat,$lon($encoded)');
-    if (await canLaunchUrl(geo)) {
-      await launchUrl(geo, mode: LaunchMode.externalApplication);
-      return;
-    }
+    if (await _safeLaunch(geo)) return;
 
-    final web = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lon');
-    await launchUrl(web, mode: LaunchMode.externalApplication);
+    await _safeLaunch(Uri.parse(
+        'https://www.google.com/maps/dir/?api=1&destination=$lat,$lon'));
   }
 
   Future<void> _openDirectionsByQuery(String name, String address) async {
-    final q = Uri.encodeComponent([name, address].where((s) => s.trim().isNotEmpty).join(' '));
+    final q = Uri.encodeComponent(
+        [name, address].where((s) => s.trim().isNotEmpty).join(' '));
     Analytics.i.directionsTapped(name.isEmpty ? 'unknown' : name);
 
     if (Platform.isIOS) {
-      final apple = Uri.parse('maps://?q=$q');
-      if (await canLaunchUrl(apple)) {
-        await launchUrl(apple, mode: LaunchMode.externalApplication);
-        return;
-      }
-      final appleWeb = Uri.parse('https://maps.apple.com/?q=$q');
-      if (await canLaunchUrl(appleWeb)) {
-        await launchUrl(appleWeb, mode: LaunchMode.externalApplication);
-        return;
-      }
+      if (await _safeLaunch(Uri.parse('maps://?q=$q'))) return;
+      if (await _safeLaunch(Uri.parse('https://maps.apple.com/?q=$q'))) return;
     }
-
-    final gmapsWeb = Uri.parse('https://www.google.com/maps/search/?api=1&query=$q');
-    await launchUrl(gmapsWeb, mode: LaunchMode.externalApplication);
+    await _safeLaunch(
+        Uri.parse('https://www.google.com/maps/search/?api=1&query=$q'));
   }
 
   Future<void> _callPhone(String displayPhone) async {
-    if (displayPhone.trim().isEmpty) return;
-    // Keep leading + only if at start; strip everything else
-    final normalized = displayPhone.replaceAll(RegExp(r'(?<!^)\+|[^0-9+]'), '');
-    final uri = Uri.parse('tel:$normalized');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    }
+    final raw = displayPhone.trim();
+    if (raw.isEmpty) return;
+
+    final digits = raw.replaceAll(RegExp(r'[^0-9+]'), '');
+    final normalized = digits.startsWith('+')
+        ? digits
+        : (digits.length == 11 && digits.startsWith('1'))
+            ? '+$digits'
+            : (digits.length == 10)
+                ? '+1$digits'
+                : digits;
+
+    await _safeLaunch(Uri.parse('tel:$normalized'));
   }
 
   Future<void> _openWebsite(String url) async {
     if (url.trim().isEmpty) return;
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
+    final uri = _withHttpScheme(url);
+    await _safeLaunch(uri);
   }
 
-  // ---- Yelp fetch (list) ----
-  Future<void> _fetchDispensaries(String zipCode) async {
-    setState(() {
-      isLoading = true;
-      _error = null;
-      _dispensaries.clear();
-      _detailsCache.clear();
-    });
-
-    final query = '${widget.strainName} dispensary';
-    final url = Uri.https('api.yelp.com', '/v3/businesses/search', {
-      'term': query,
-      'categories': 'cannabisdispensaries',
-      'location': zipCode,
-      'limit': '10',
-      'sort_by': 'distance',
-    });
-
-    try {
-      final resp = await http
-          .get(url, headers: {'Authorization': 'Bearer $_yelpApiKey'})
-          .timeout(const Duration(seconds: 15));
-      if (!mounted) return;
-
-      if (resp.statusCode != 200) {
-        throw Exception('HTTP ${resp.statusCode}: ${resp.body}');
-      }
-
-      final decoded = json.decode(resp.body) as Map<String, dynamic>;
-      final businesses = (decoded['businesses'] as List?) ?? const [];
-
-      setState(() {
-        _dispensaries = businesses.map<Map<String, dynamic>>((raw) {
-          final b = (raw as Map).cast<String, dynamic>();
-          final location = (b['location'] as Map?)?.cast<String, dynamic>() ?? const {};
-          final coords = (b['coordinates'] as Map?)?.cast<String, dynamic>() ?? const {};
-          final addressLines = (location['display_address'] as List?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              const <String>[];
-
-          return {
-            'id': b['id']?.toString() ?? '',
-            'name': b['name']?.toString() ?? 'Unknown',
-            'rating': (b['rating'] as num?)?.toDouble(),
-            'review_count': (b['review_count'] as num?)?.toInt(),
-            'is_closed': (b['is_closed'] as bool?) ?? false,
-            'address': addressLines.join(', '),
-            'distance_m': (b['distance'] as num?)?.toDouble(),
-            'lat': (coords['latitude'] as num?)?.toDouble(),
-            'lon': (coords['longitude'] as num?)?.toDouble(),
-            // Actions
-            'yelp_url': b['url']?.toString() ?? '',
-            'display_phone': b['display_phone']?.toString() ?? '',
-          };
-        }).toList();
-        isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isLoading = false;
-        _error = e.toString().contains('TimeoutException')
-            ? 'Yelp is taking too long. Try again.'
-            : 'Yelp lookup failed. ${e.toString()}';
-      });
-    }
-  }
-
-  // ---- Yelp details (hours, official extras) ----
-  Future<Map<String, dynamic>?> _fetchBusinessDetails(String id) async {
-    if (id.isEmpty) return null;
-    if (_detailsCache.containsKey(id)) return _detailsCache[id];
-
-    final url = Uri.https('api.yelp.com', '/v3/businesses/$id');
-    try {
-      final resp = await http
-          .get(url, headers: {'Authorization': 'Bearer $_yelpApiKey'})
-          .timeout(const Duration(seconds: 15));
-      if (resp.statusCode != 200) {
-        return null;
-      }
-      final decoded = json.decode(resp.body) as Map<String, dynamic>;
-      _detailsCache[id] = decoded;
-      return decoded;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  // ---- Build weekly hours text from Yelp details ----
-  List<String> _buildWeeklyHours(Map<String, dynamic> details) {
-    // Yelp: hours[0].open[{ day:0..6 (Mon..Sun), start:'HHmm', end:'HHmm', is_overnight:bool }]
-    final hours = (details['hours'] as List?)?.cast<Map<String, dynamic>>();
-    if (hours == null || hours.isEmpty) return const [];
-
-    final open = (hours[0]['open'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-    final Map<int, List<String>> dayToRanges = {for (var d = 0; d < 7; d++) d: []};
-
-    for (final o in open) {
-      final day = (o['day'] as num?)?.toInt() ?? 0; // 0=Mon
-      final start = (o['start'] as String?) ?? '';
-      final end = (o['end'] as String?) ?? '';
-      final isOvernight = (o['is_overnight'] as bool?) ?? false;
-
-      final label = isOvernight
-          ? '${_formatHHmm(start)} – ${_formatHHmm(end)} (overnight)'
-          : '${_formatHHmm(start)} – ${_formatHHmm(end)}';
-      dayToRanges[day]!.add(label);
-    }
-
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    return List<String>.generate(7, (i) {
-      final ranges = dayToRanges[i]!;
-      return '${days[i]}: ${ranges.isEmpty ? 'Closed' : ranges.join(', ')}';
-    });
-  }
-
-  // ---- Today closing time helper ----
-  String? _todayClosingTime(Map<String, dynamic> details) {
-    final hoursList = (details['hours'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    if (hoursList.isEmpty) return null;
-
-    final openTimes = (hoursList[0]['open'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-    if (openTimes.isEmpty) return null;
-
-    // Yelp: 0=Mon ... 6=Sun ; Dart: 1=Mon ... 7=Sun
-    final now = DateTime.now();
-    final todayIndex = now.weekday - 1; // 0..6
-    final todays = openTimes.where((o) => (o['day'] as num?)?.toInt() == todayIndex).toList();
-    if (todays.isEmpty) return null;
-
-    final end = todays.last['end'] as String?;
-    if (end == null || end.length != 4) return null;
-    return _formatHHmm(end);
-  }
-
-  // ---- Menu provider detection & deep-link flow ----
   MenuProvider _detectProvider(String u) {
     final url = u.toLowerCase();
-    if (url.contains('iheartjane') || url.contains('jane.app')) return MenuProvider.jane;
+    if (url.contains('iheartjane') || url.contains('jane.app')) {
+      return MenuProvider.jane;
+    }
     if (url.contains('dutchie.com')) return MenuProvider.dutchie;
     if (url.contains('weedmaps.com')) return MenuProvider.weedmaps;
     if (url.contains('leafly.com')) return MenuProvider.leafly;
     return MenuProvider.unknown;
   }
 
-  Future<void> _openMenu({
-    required String id,
-    required String name,
-    required String address,
-    required String fallbackYelpUrl,
-  }) async {
-    // 1) Try Yelp details for official website
-    final details = await _fetchBusinessDetails(id);
-    String website = (details?['url_overrides']?['website'] as String?) ??
-        (details?['url'] as String?) ??
-        '';
-
-    website = (website).trim();
-
-    if (website.isNotEmpty) {
-      final provider = _detectProvider(website);
-
-      // For v1 we still open the website, but keep hooks for future deep links.
-      switch (provider) {
-        case MenuProvider.jane:
-        case MenuProvider.dutchie:
-        case MenuProvider.weedmaps:
-        case MenuProvider.leafly:
-          await _openWebsite('$website${website.contains('?') ? '&' : '?'}utm_source=terpene_butler');
-          return;
-        case MenuProvider.unknown:
-          await _openWebsite(website);
-          return;
-      }
+  ({String? city, String? region}) _parseCityState(String addr) {
+    final m = RegExp(r',\s*([A-Za-z.\s]+),\s*([A-Z]{2})\b').firstMatch(addr);
+    if (m != null) {
+      final city = m.group(1)?.trim();
+      final region = m.group(2)?.trim();
+      return (city: city?.isEmpty == true ? null : city, region: region);
     }
-
-    // 2) If no official website from Yelp details, use a targeted Google search.
-    final query = [name, address, 'menu'].where((s) => s.trim().isNotEmpty).join(' ');
-    final searchUrl = Uri.encodeFull('https://www.google.com/search?q=$query');
-    await launchUrl(Uri.parse(searchUrl), mode: LaunchMode.externalApplication);
+    return (city: null, region: null);
   }
 
-  // ---- UI actions ----
-  void _onSearchPressed() {
-    if (isLoading) return; // debounce
+  // ---------- Provider-agnostic fetch ----------
+  Future<void> _fetchDispensaries(String zipCode) async {
+    if (!_svcReady) {
+      setState(() {
+        _fatalError = 'PROVIDER_DISABLED';
+        _dispensaries.clear();
+      });
+      return;
+    }
+
+    setState(() {
+      isLoading = true;
+      _fatalError = null;
+      _dispensaries.clear();
+    });
+
+    try {
+      debugPrint('[nearby] query zip=$zipCode');
+      final shops = await _svc.searchNearby(location: zipCode, limit: 10);
+      debugPrint('[nearby] results=${shops.length}');
+
+      // NEW: pull any known menuUrls from Firestore
+      final snap =
+          await FirebaseFirestore.instance.collection('dispensaries').get();
+      final byName = {
+        for (final d in snap.docs)
+          (d.data()['name'] as String).trim().toLowerCase(): d.data(),
+      };
+
+      if (!mounted) return;
+      setState(() {
+        for (final s in shops) {
+          final hit = byName[s.name.trim().toLowerCase()];
+          _dispensaries.add({
+            'id': s.id,
+            'name': s.name,
+            'address': s.address,
+            'lat': s.lat,
+            'lon': s.lng,
+            'display_phone': s.phone ?? '',
+            'website': s.website ?? '',
+            'menu_url': (hit?['menuUrl'] as String?) ?? '',
+            'rating': null,
+            'review_count': null,
+            'is_closed': false,
+            'distance_m': null,
+          });
+        }
+        isLoading = false;
+      });
+
+      Analytics.i.dispensarySearch(zipCode, strain: widget.strainName);
+    } catch (e) {
+      debugPrint('[nearby] error: $e');
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        _fatalError = 'GENERIC';
+      });
+    }
+  }
+
+  // ---------- Use my location ----------
+  Future<void> _onUseMyLocationPressed() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Turn on Location Services to use this feature.')));
+        return;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever ||
+          permission == LocationPermission.denied) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Location permission denied. Enter a ZIP instead.')));
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 6),
+      );
+
+      final placemarks =
+          await placemarkFromCoordinates(pos.latitude, pos.longitude);
+      final zip =
+          placemarks.isNotEmpty ? (placemarks.first.postalCode ?? '').trim() : '';
+
+      if (RegExp(r'^\d{5}$').hasMatch(zip)) {
+        _zipController.text = zip;
+        _lastZip = zip;
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_zip', zip);
+
+        Analytics.i.dispensarySearch(zip, strain: widget.strainName);
+        await _fetchDispensaries(zip);
+      } else {
+        final q = Uri.encodeComponent('dispensary');
+        final url = Platform.isIOS
+            ? 'https://maps.apple.com/?ll=${pos.latitude},${pos.longitude}&q=$q'
+            : 'https://www.google.com/maps/search/?api=1&query=$q&query_coordinate=${pos.latitude},${pos.longitude}';
+        await _safeLaunch(Uri.parse(url));
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Unable to get your location right now.')));
+    }
+  }
+
+  // ---------- One-time bootstrap ----------
+  Future<void> _bootstrap() async {
+    if (_didBootstrap) return;
+    _didBootstrap = true;
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedZip = prefs.getString('user_zip')?.trim();
+
+    if (_svcReady &&
+        savedZip != null &&
+        RegExp(r'^\d{5}$').hasMatch(savedZip)) {
+      _lastZip = savedZip;
+      _zipController.text = savedZip;
+      await _fetchDispensaries(savedZip);
+    }
+  }
+
+  void _onSearchPressed() async {
+    if (isLoading) return;
     final zip = _zipController.text.trim();
+
     if (RegExp(r'^\d{5}$').hasMatch(zip)) {
-      Analytics.i.dispensarySearch(zip, strain: widget.strainName); // analytics
+      _lastZip = zip;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_zip', zip);
+
+      Analytics.i.dispensarySearch(zip, strain: widget.strainName);
       _fetchDispensaries(zip);
     } else {
-      setState(() => _error = 'Please enter a valid 5-digit ZIP code.');
+      setState(() => _fatalError = 'Please enter a valid 5-digit ZIP code.');
     }
   }
 
-  Future<void> _showHoursSheet(String id, String name) async {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.black,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
-        return FutureBuilder<Map<String, dynamic>?>(
-          future: _fetchBusinessDetails(id),
-          builder: (ctx, snap) {
-            final gold = const Color(0xFFC5A253);
-            if (snap.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: CircularProgressIndicator(color: Color(0xFFC5A253))),
-              );
-            }
-            final details = snap.data;
-            final weekly = details == null ? const <String>[] : _buildWeeklyHours(details);
+  // --- MVP "I got it" helper
+  Future<void> _markPurchaseDone({required String strain}) async {
+    if (mounted) setState(() => _gotIt = true);
 
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$name • Hours',
-                    style: TextStyle(
-                      fontFamily: 'PlayfairDisplay',
-                      fontSize: 18,
-                      color: gold,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (weekly.isEmpty)
-                    const Text('Hours not available.',
-                        style: TextStyle(color: Colors.white70))
-                  else
-                    ...weekly.map((line) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(line,
-                              style: const TextStyle(color: Colors.white70, fontSize: 14)),
-                        )),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+    final prefs = await SharedPreferences.getInstance();
+    const key = 'purchases';
+    final raw = prefs.getString(key);
+    List<Map<String, dynamic>> list = [];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        list = List<Map<String, dynamic>>.from(jsonDecode(raw));
+      } catch (_) {}
+    }
+    list.insert(0, {'strain': strain, 'ts': DateTime.now().toIso8601String()});
+    await prefs.setString(key, jsonEncode(list));
+
+    await Analytics.i.purchaseConfirmed(strain);
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Well done. The Butler has recorded your selection.'),
+      behavior: SnackBarBehavior.floating,
+      duration: Duration(seconds: 3),
+    ));
   }
 
+  // ---------- Card ----------
   Widget _buildDispensaryCard(Map<String, dynamic> d) {
-    final id = d['id'] as String? ?? '';
-    final name = d['name'] as String? ?? 'Unknown';
-    final address = d['address'] as String? ?? '';
-    final rating = d['rating'] as double?;
-    final reviews = d['review_count'] as int?;
-    final isClosed = (d['is_closed'] as bool?) ?? false;
-    final distance = _formatDistance(d['distance_m'] as num?);
+    final name = (d['name'] as String?) ?? 'Unknown';
+    final address = (d['address'] as String?) ?? '';
     final lat = d['lat'] as double?;
     final lon = d['lon'] as double?;
-    final yelpUrl = d['yelp_url'] as String? ?? '';
-    final displayPhone = d['display_phone'] as String? ?? '';
+    final displayPhone = (d['display_phone'] as String?) ?? '';
+    final website = (d['website'] as String?) ?? '';
+    final menuUrl = (d['menu_url'] as String?) ?? '';
 
-    final ratingText = rating != null ? '${rating.toStringAsFixed(1)} ★' : '—';
-    final reviewsText = reviews != null ? ' ($reviews)' : '';
     final canRoute = (lat != null && lon != null) || address.isNotEmpty;
 
     return Container(
@@ -408,7 +381,7 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top row: name + distance + directions
+          // Top row: name + directions
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -423,14 +396,6 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
                   ),
                 ),
               ),
-              if (distance.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    distance,
-                    style: const TextStyle(color: Colors.white70, fontSize: 13, fontFamily: 'PlayfairDisplay'),
-                  ),
-                ),
               if (canRoute)
                 TextButton(
                   onPressed: () {
@@ -444,51 +409,33 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
                 ),
             ],
           ),
+
           const SizedBox(height: 6),
           if (address.isNotEmpty)
             Text(
               address,
-              style: const TextStyle(color: Colors.white70, fontSize: 14, fontFamily: 'PlayfairDisplay'),
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 14,
+                fontFamily: 'PlayfairDisplay',
+              ),
             ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
 
-          // Ratings + status (inline closing time)
-          Row(
+          const Row(
             children: [
               Text(
-                '$ratingText$reviewsText',
-                style: const TextStyle(color: Colors.white70, fontSize: 13, fontFamily: 'PlayfairDisplay'),
-              ),
-              const SizedBox(width: 10),
-              FutureBuilder<Map<String, dynamic>?>(
-                future: _fetchBusinessDetails(id),
-                builder: (context, snapshot) {
-                  bool closedNow = isClosed;
-                  String label = closedNow ? 'Closed' : 'Open Now';
-
-                  if (!closedNow && snapshot.hasData && snapshot.data != null) {
-                    final closing = _todayClosingTime(snapshot.data!);
-                    if (closing != null) {
-                      label = 'Open • closes $closing';
-                    }
-                  }
-
-                  return Text(
-                    label,
-                    style: TextStyle(
-                      color: closedNow ? Colors.redAccent : Colors.greenAccent,
-                      fontSize: 13,
-                      fontFamily: 'PlayfairDisplay',
-                    ),
-                  );
-                },
+                'Open hours vary',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13,
+                  fontFamily: 'PlayfairDisplay',
+                ),
               ),
             ],
           ),
-
           const SizedBox(height: 10),
 
-          // Butler actions: Directions / Call / Website / Hours
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
@@ -506,24 +453,56 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
               IconButton(
                 tooltip: 'Call',
                 icon: const Icon(Icons.phone, color: Colors.white),
-                onPressed: displayPhone.trim().isEmpty ? null : () => _callPhone(displayPhone),
+                onPressed: displayPhone.trim().isEmpty
+                    ? null
+                    : () => _callPhone(displayPhone),
               ),
+              // Website / Menu
               IconButton(
                 tooltip: 'Website / Menu',
                 icon: const Icon(Icons.language, color: Colors.white),
-                onPressed: id.isEmpty
-                    ? null
-                    : () => _openMenu(
-                          id: id,
-                          name: name,
-                          address: address,
-                          fallbackYelpUrl: yelpUrl,
-                        ),
+                onPressed: () async {
+                  if (menuUrl.trim().isNotEmpty) {
+                    Analytics.i.logEvent(
+                        'menu_open', {'provider': 'direct', 'store': name});
+                    await _openWebsite(menuUrl);
+                    return;
+                  }
+                  if (website.trim().isNotEmpty) {
+                    final uri = Uri.parse(
+                        '${_withHttpScheme(website)}${website.contains('?') ? '&' : '?'}utm_source=terpene_butler');
+                    Analytics.i
+                        .logEvent('menu_open', {'provider': 'website', 'store': name});
+                    await _safeLaunch(uri);
+                    return;
+                  }
+
+                  final parsed = _parseCityState(address);
+                  final ok = await openFirstWorking(buildMenuLinks(
+                    strainName: widget.strainName,
+                    storeName: name,
+                    city: parsed.city,
+                    region: parsed.region,
+                  ));
+
+                  if (!ok) {
+                    final query = [name, address, widget.strainName, 'menu']
+                        .where((s) => s.trim().isNotEmpty)
+                        .join(' ');
+                    final url = Uri.encodeFull(
+                        'https://www.google.com/search?q=$query');
+                    await _safeLaunch(Uri.parse(url));
+                  }
+                },
               ),
               IconButton(
                 tooltip: 'Hours',
                 icon: const Icon(Icons.schedule, color: Colors.white),
-                onPressed: id.isEmpty ? null : () => _showHoursSheet(id, name),
+                onPressed: () async {
+                  final q = Uri.encodeComponent('$name $address hours');
+                  await _safeLaunch(
+                      Uri.parse('https://www.google.com/search?q=$q'));
+                },
               ),
             ],
           ),
@@ -532,25 +511,73 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
     );
   }
 
-  // ---- UI ----
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bootstrap();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final gold = const Color(0xFFC5A253);
+    const gold = Color(0xFFC5A253);
+
+    if (!_svcReady || _fatalError != null) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          title: const Text('Nearby Dispensaries',
+              style: TextStyle(
+                  fontFamily: 'PlayfairDisplay',
+                  fontSize: 20,
+                  color: Color(0xFFC5A253))),
+          backgroundColor: Colors.black,
+          elevation: 0,
+          iconTheme: const IconThemeData(color: gold),
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_fatalError is String &&
+                _fatalError!.isNotEmpty &&
+                _fatalError != 'PROVIDER_DISABLED')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Text(
+                  _fatalError == 'TIMEOUT'
+                      ? 'Nearby search is slow right now.'
+                      : (_fatalError == 'GENERIC'
+                          ? 'Nearby search is unavailable.'
+                          : _fatalError!),
+                  style: const TextStyle(color: Colors.white70),
+                ),
+              ),
+            const Expanded(child: NearbyZipFallbackCard()),
+          ],
+        ),
+        floatingActionButton: _gotIt
+            ? null
+            : FloatingActionButton.extended(
+                backgroundColor: gold,
+                foregroundColor: Colors.black,
+                icon: const Icon(Icons.check),
+                label: const Text('I got it'),
+                onPressed: () =>
+                    _markPurchaseDone(strain: widget.strainName),
+              ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        title: const Text(
-          'Nearby Dispensaries',
-          style: TextStyle(
-            fontFamily: 'PlayfairDisplay',
-            fontSize: 20,
-            color: Color(0xFFC5A253),
-          ),
-        ),
+        title: const Text('Nearby Dispensaries',
+            style: TextStyle(
+                fontFamily: 'PlayfairDisplay',
+                fontSize: 20,
+                color: Color(0xFFC5A253))),
         backgroundColor: Colors.black,
         elevation: 0,
-        iconTheme: IconThemeData(color: gold),
+        iconTheme: const IconThemeData(color: gold),
       ),
       body: Container(
         decoration: const BoxDecoration(
@@ -571,6 +598,11 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
                       controller: _zipController,
                       keyboardType: TextInputType.number,
                       style: const TextStyle(color: Colors.white),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(5),
+                      ],
+                      textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
                         hintText: 'Enter ZIP Code',
                         hintStyle: const TextStyle(color: Colors.white54),
@@ -585,13 +617,30 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
                     ),
                   ),
                   const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: _onUseMyLocationPressed,
+                    icon: const Icon(Icons.my_location, color: gold, size: 18),
+                    label: const Text('Use my location',
+                        style: TextStyle(color: gold)),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: gold),
+                      foregroundColor: gold,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 14),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   ElevatedButton(
                     onPressed: _onSearchPressed,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: gold,
                       foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 16),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
                     ),
                     child: const Text(
                       'Search',
@@ -605,25 +654,72 @@ class _NearbyDispensariesScreenState extends State<NearbyDispensariesScreen> {
                 ],
               ),
             ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-              ),
             if (isLoading)
               const Padding(
-                padding: EdgeInsets.only(top: 20),
-                child: CircularProgressIndicator(color: Color(0xFFC5A253)),
+                padding: EdgeInsets.only(top: 8),
+                child: CircularProgressIndicator(color: gold),
               ),
             Expanded(
-              child: ListView.builder(
-                itemCount: _dispensaries.length,
-                itemBuilder: (context, index) => _buildDispensaryCard(_dispensaries[index]),
-              ),
+              child: isLoading
+                  ? const SizedBox.shrink()
+                  : (_dispensaries.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                  'No dispensaries found for that ZIP.\nTry opening Maps?',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontFamily: 'PlayfairDisplay',
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: () {
+                                    final z = _lastZip ??
+                                        _zipController.text.trim();
+                                    if (z.isNotEmpty) _openMapsForZip(z);
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: gold,
+                                    foregroundColor: Colors.black,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 12),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(10)),
+                                  ),
+                                  child: const Text('Open in Maps'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: _dispensaries.length,
+                          itemBuilder: (context, index) =>
+                              _buildDispensaryCard(_dispensaries[index]),
+                        )),
             ),
           ],
         ),
       ),
+      floatingActionButton: _gotIt
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: gold,
+              foregroundColor: Colors.black,
+              icon: const Icon(Icons.check),
+              label: const Text('I got it'),
+              onPressed: () =>
+                  _markPurchaseDone(strain: widget.strainName),
+            ),
     );
   }
 }

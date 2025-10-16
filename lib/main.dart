@@ -1,13 +1,28 @@
 // lib/main.dart
+import 'dart:async' show unawaited, runZonedGuarded;
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Firebase
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 
 import 'firebase_options.dart';
+
+// Notifications + Timezones
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter_native_timezone_updated_gradle/flutter_native_timezone.dart';
+// Services
 import 'services/analytics.dart';
+import 'services/auth_service.dart';
+import 'services/push_service.dart';
 
 // Screens
 import 'screens/login_screen.dart';
@@ -25,27 +40,42 @@ import 'screens/concierge_ai_overlay_screen.dart';
 import 'screens/flavor_selection_screen.dart';
 import 'screens/explore_effects_screen.dart';
 import 'screens/recently_viewed_screen.dart';
+import 'screens/terpene_catalog_screen.dart';
+import 'screens/terpene_detail_screen.dart';
+import 'screens/terpene_profile_screen.dart';
+import 'screens/rated_strains_screen.dart';
+import 'screens/notes_list_screen.dart';
+import 'screens/collector_catalog_screen.dart';
+import 'screens/my_collection_screen.dart';
+
+final RouteObserver<PageRoute> routeObserver = RouteObserver<PageRoute>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Idempotent Firebase init
+  // ────────────────────────────────────────────────────────────────────────────
+  // Firebase core + App Check + Crashlytics setup
+  // ────────────────────────────────────────────────────────────────────────────
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-      debugPrint('🔥 Firebase initialized (fresh).');
-    } else {
-      debugPrint(
-          '🔥 Firebase already initialized (${Firebase.apps.first.name}).');
     }
+
+    // Pin Cloud Functions to us-west4
+    FirebaseFunctions.instanceFor(app: Firebase.app(), region: 'us-west4');
+
+    // App Check (App Attest)
+  //  await FirebaseAppCheck.instance.activate(
+    //  appleProvider: AppleProvider.appAttest,
+      // During beta, AppleProvider.deviceCheck is acceptable fallback.
+ //   );
   } on FirebaseException catch (e) {
-    if (e.code != 'duplicate-app') rethrow; // ignore legit duplicate
-    debugPrint('🔥 Firebase already initialized (caught duplicate-app).');
+    if (e.code != 'duplicate-app') rethrow;
   }
 
-  // Crashlytics hooks
+  // Crashlytics global error hooks
   FlutterError.onError = (details) {
     FirebaseCrashlytics.instance.recordFlutterFatalError(details);
   };
@@ -54,24 +84,100 @@ Future<void> main() async {
     return true;
   };
 
-  // If you still see weirdness, temporarily comment this next line to rule out any eager work.
-  Analytics.i.appOpen(platform: 'flutter');
+  // ────────────────────────────────────────────────────────────────────────────
+  // Timezone + Notification initialization
+  // ────────────────────────────────────────────────────────────────────────────
+  await _initTimezoneAndNotifications();
 
-  runApp(const TerpeneButlerApp());
+  // ────────────────────────────────────────────────────────────────────────────
+  // Launch guarded app
+  // ────────────────────────────────────────────────────────────────────────────
+  runZonedGuarded(() {
+    runApp(const TerpeneButlerApp());
+  }, (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+  });
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // Non-blocking post-frame bootstrap
+  // ────────────────────────────────────────────────────────────────────────────
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _bootstrapInBackground();
+  });
 }
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Bootstrap tasks that can run after first frame
+// ──────────────────────────────────────────────────────────────────────────────
+Future<void> _bootstrapInBackground() async {
+  try {
+    final auth = FirebaseAuth.instance;
+    if (auth.currentUser == null) {
+      unawaited(auth.signInAnonymously());
+    }
+
+    // Google Sign-In bootstrap (non-blocking)
+    unawaited(AuthService().initGoogleSignIn(
+      iosClientId: null,
+      serverClientId:
+          '612686844585-cpqbmiqb4em1lfmo0hf3hoak9r6vk8qc.apps.googleusercontent.com',
+    ));
+
+    // Analytics + app_open
+    unawaited(FirebaseAnalytics.instance.setAnalyticsCollectionEnabled(true));
+    unawaited(Analytics.i.appOpen(platform: 'ios'));
+
+    // Push notifications (can be slow)
+    unawaited(PushService.i.init());
+  } catch (e, st) {
+    try {
+      await FirebaseCrashlytics.instance.recordError(e, st);
+    } catch (_) {}
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Timezone + Local Notification setup
+// ──────────────────────────────────────────────────────────────────────────────
+Future<void> _initTimezoneAndNotifications() async {
+  try {
+    // 1️⃣ Initialize tz database
+    tz.initializeTimeZones();
+
+    // 2️⃣ Detect device timezone (e.g., America/Los_Angeles)
+    final String localTz = await FlutterNativeTimezone.getLocalTimezone();
+    tz.setLocalLocation(tz.getLocation(localTz));
+    debugPrint('🕰️ Local timezone set to $localTz');
+
+    // 3️⃣ Configure notifications
+    final plugin = FlutterLocalNotificationsPlugin();
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const iosInit = DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
+    const settings = InitializationSettings(android: androidInit, iOS: iosInit);
+    await plugin.initialize(settings);
+
+    // 4️⃣ Runtime permission for Android 13+
+    await plugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+
+    debugPrint('🔔 Notifications initialized successfully');
+  } catch (e, st) {
+    debugPrint('⚠️ Notification/Timezone init failed: $e');
+    unawaited(FirebaseCrashlytics.instance.recordError(e, st));
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Core App Widget
+// ──────────────────────────────────────────────────────────────────────────────
 class TerpeneButlerApp extends StatelessWidget {
   const TerpeneButlerApp({super.key});
-
-  Future<Widget> _determineStartScreen() async {
-    final user = FirebaseAuth.instance.currentUser;
-    final prefs = await SharedPreferences.getInstance();
-    final onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
-
-    if (user == null) return const LoginScreen();
-    if (!onboardingComplete) return const OnboardingGoalScreen();
-    return const BottomNavScreen();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,90 +187,133 @@ class TerpeneButlerApp extends StatelessWidget {
       theme: ThemeData(
         scaffoldBackgroundColor: Colors.black,
         fontFamily: 'PlayfairDisplay',
-        textTheme: GoogleFonts.playfairDisplayTextTheme(
-          Theme.of(context).textTheme.apply(
-                bodyColor: Colors.white,
-                displayColor: Colors.white,
-              ),
+        textTheme: Theme.of(context).textTheme.apply(
+              bodyColor: Colors.white,
+              displayColor: Colors.white,
+            ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          elevation: 0,
         ),
       ),
-      // ✅ Keep only screens that need NO arguments here
+      navigatorObservers: [routeObserver],
       routes: {
-        'welcome': (context) => const WelcomeScreen(),
-        'login': (context) => const LoginScreen(),
-        'bottom_nav': (context) => const BottomNavScreen(),
-        'onboarding_goal': (context) => const OnboardingGoalScreen(),
-        'onboarding_flavor_intro': (context) =>
+        '/welcome': (context) => const WelcomeScreen(),
+        '/login': (context) => const LoginScreen(),
+        '/bottom_nav': (context) => const BottomNavScreen(),
+        '/terpene_profile': (context) => const TerpeneProfileScreen(),
+        '/onboarding_goal': (context) => const OnboardingGoalScreen(),
+        '/onboarding_flavor_intro': (context) =>
             const OnboardingFlavorIntroScreen(),
-        'flavor_selection': (context) => const FlavorSelectionScreen(),
-        'explore_effects': (context) => const ExploreEffectsScreen(),
-        'favorites': (context) => const FavoritesScreen(),
-        'profile': (context) => const ProfileScreen(),
-        'recently_viewed': (context) => const RecentlyViewedScreen(),
+        '/flavor_selection': (context) => const FlavorSelectionScreen(),
+        '/explore_effects': (context) => const ExploreEffectsScreen(),
+        '/rated_strains': (context) => const RatedStrainsScreen(),
+        '/notes_list': (context) => const NotesListScreen(),
+        '/favorites': (context) => const FavoritesScreen(),
+        '/profile': (context) => const ProfileScreen(),
+        '/recently_viewed': (context) => const RecentlyViewedScreen(),
+        '/terpene_catalog': (context) => TerpeneCatalogScreen(),
+        '/cards/catalog': (context) => const CollectorCatalogScreen(),
+        '/cards/mine': (context) => const MyCollectionScreen(),
       },
-      // ✅ Any screen that requires `arguments` is handled here
       onGenerateRoute: (settings) {
         switch (settings.name) {
-          case 'strain_detail':
-            {
-              final args = settings.arguments as Map<String, dynamic>?;
-              return MaterialPageRoute(
-                builder: (_) => StrainDetailScreen(strain: args ?? const {}),
-              );
-            }
-          case 'nearby_dispensaries':
-            {
-              final name = (settings.arguments as String?) ?? '';
-              return MaterialPageRoute(
-                builder: (_) => NearbyDispensariesScreen(strainName: name),
-              );
-            }
-          case 'strain_results':
-            {
-              final args = settings.arguments as Map<String,
-                  dynamic>?; // { selectedTerpenes: List<String> }
-              final selected =
-                  (args?['selectedTerpenes'] as List?)?.cast<String>() ??
-                      const <String>[];
-              return MaterialPageRoute(
-                builder: (_) => StrainResultsScreen(selectedTerpenes: selected),
-              );
-            }
-          case 'concierge_overlay':
-            {
-              final effect = (settings.arguments as String?) ?? '';
-              return MaterialPageRoute(
-                builder: (_) => ConciergeAiOverlayScreen(effect: effect),
-              );
-            }
-          case 'concierge_recommendation':
-            {
-              final effect = (settings.arguments as String?) ?? '';
-              return MaterialPageRoute(
-                builder: (_) => ConciergeRecommendationScreen(effect: effect),
-              );
-            }
+          case '/strain_detail':
+            final args =
+                settings.arguments as Map<String, dynamic>? ?? const {};
+            return MaterialPageRoute(
+              builder: (_) => StrainDetailScreen(strain: args),
+              settings: settings,
+            );
+          case '/nearby_dispensaries':
+            final name = (settings.arguments as String?) ?? '';
+            return MaterialPageRoute(
+              builder: (_) => NearbyDispensariesScreen(strainName: name),
+              settings: settings,
+            );
+          case '/terpene_detail':
+            return MaterialPageRoute(
+              builder: (_) => const TerpeneDetailScreen(),
+              settings: settings,
+            );
+          case '/strain_results':
+            final args = settings.arguments as Map<String, dynamic>?;
+            final selected =
+                (args?['selectedTerpenes'] as List?)?.cast<String>() ??
+                    const <String>[];
+            return MaterialPageRoute(
+              builder: (_) => StrainResultsScreen(selectedTerpenes: selected),
+              settings: settings,
+            );
+          case '/concierge_overlay':
+            final effect = (settings.arguments as String?) ?? '';
+            return MaterialPageRoute(
+              builder: (_) => ConciergeAiOverlayScreen(effect: effect),
+              settings: settings,
+            );
+          case '/concierge_recommendation':
+            final effect = (settings.arguments as String?) ?? '';
+            return MaterialPageRoute(
+              builder: (_) => ConciergeRecommendationScreen(effect: effect),
+              settings: settings,
+            );
         }
         return null;
       },
-      home: FutureBuilder<Widget>(
-        future: _determineStartScreen(),
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.done) {
-            return snap.data ?? const LoginScreen();
-          }
-          if (snap.hasError) {
-            return const Scaffold(
-              body: Center(child: Text('🔥 App failed to start.')),
-            );
-          }
-          return const Scaffold(
-            body: Center(
-              child: CircularProgressIndicator(color: Color(0xFFC5A253)),
-            ),
-          );
-        },
+      home: const _StartupGate(),
+    );
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Smart-skip startup gate
+// ──────────────────────────────────────────────────────────────────────────────
+class _StartupGate extends StatefulWidget {
+  const _StartupGate();
+  @override
+  State<_StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<_StartupGate> {
+  @override
+  void initState() {
+    super.initState();
+    _decide();
+  }
+
+  Future<void> _decide() async {
+    final prefs = await SharedPreferences.getInstance();
+    final effectsList =
+        prefs.getStringList('selected_effects') ?? const <String>[];
+    final legacyEffect = (prefs.getString('selected_effect') ?? '').trim();
+    final terps = prefs.getStringList('selected_terpenes') ?? const <String>[];
+
+    final hasEffects = effectsList.isNotEmpty || legacyEffect.isNotEmpty;
+    final hasTerps = terps.isNotEmpty;
+
+    if (hasEffects || hasTerps) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const BottomNavScreen()),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: Colors.black,
+      body: Center(
+        child: CircularProgressIndicator(color: Color(0xFFC5A253)),
       ),
     );
   }
 }
+

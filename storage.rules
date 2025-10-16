@@ -1,0 +1,41 @@
+// ─────────────────────────────
+// Firebase Storage Security Rules
+// ─────────────────────────────
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isAdmin() { return isSignedIn() && request.auth.token.role == "admin"; }
+
+    // Public collector card artwork
+    match /cards/public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Public budshots
+    match /strains/budshots/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ✅ Public edibles hero images
+    match /app_images/edibles/{allPaths=**} {
+      allow read: if true;          // app can load edible hero images
+      allow write: if isAdmin();    // only admin can upload/replace
+    }
+
+    // User-private uploads
+    match /user/{uid}/{allPaths=**} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

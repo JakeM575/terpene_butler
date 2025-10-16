@@ -1,0 +1,154 @@
+[
+  {
+    "id": "limonene",
+    "name": "Limonene",
+    "family": "Citrus",
+    "flavor": "Citrusy, bright, lemon-like",
+    "common": "Found in citrus peels (lemon, orange), juniper, rosemary",
+    "notes": "Elevates mood and energy, commonly linked to happiness and focus.",
+    "aliases": [
+      "D-Limonene"
+    ],
+    "effects": [
+      "uplifting",
+      "mood",
+      "focus"
+    ],
+    "aroma": [
+      "citrus",
+      "sweet"
+    ],
+    "popularity": 95
+  },
+  {
+    "id": "humulene",
+    "name": "Humulene",
+    "family": "Earthy",
+    "flavor": "Woody, spicy",
+    "common": "Found in hops, sage, ginseng, and basil",
+    "notes": "Known for appetite-suppressant and anti-inflammatory effects.",
+    "effects": [
+      "calming",
+      "hunger control"
+    ],
+    "aroma": [
+      "wood",
+      "spice",
+      "earthy"
+    ],
+    "popularity": 70
+  },
+  {
+    "id": "myrcene",
+    "name": "Myrcene",
+    "family": "Earthy",
+    "flavor": "Musky, herbal, clove-like",
+    "common": "Found in mangoes, hops, lemongrass, and thyme",
+    "notes": "Sedating and relaxing, promotes couch-lock and calm.",
+    "effects": [
+      "relaxation",
+      "sleep",
+      "calm"
+    ],
+    "aroma": [
+      "herbal",
+      "musky"
+    ],
+    "popularity": 90
+  },
+  {
+    "id": "linalool",
+    "name": "Linalool",
+    "family": "Floral",
+    "flavor": "Lavender, sweet, spicy",
+    "common": "Found in lavender, mint, coriander, and rosewood",
+    "notes": "Calming and stress-reducing, often associated with relaxation and sleep.",
+    "effects": [
+      "calm",
+      "stress relief",
+      "sleep"
+    ],
+    "aroma": [
+      "floral",
+      "sweet"
+    ],
+    "popularity": 85
+  },
+  {
+    "id": "caryophyllene",
+    "name": "Caryophyllene",
+    "family": "Herbal",
+    "flavor": "Peppery, spicy",
+    "common": "Found in black pepper, cloves, and cinnamon",
+    "notes": "Binds to CB2 receptors; anti-inflammatory and grounding.",
+    "aliases": [
+      "Beta-Caryophyllene"
+    ],
+    "effects": [
+      "relief",
+      "focus",
+      "relaxation"
+    ],
+    "aroma": [
+      "spice",
+      "pepper"
+    ],
+    "popularity": 88
+  },
+  {
+    "id": "terpinolene",
+    "name": "Terpinolene",
+    "family": "Floral",
+    "flavor": "Fruity, sweet, piney",
+    "common": "Found in lilacs, apples, and nutmeg",
+    "notes": "Uplifting, sometimes energizing; often used in sativa strains.",
+    "effects": [
+      "energy",
+      "creativity"
+    ],
+    "aroma": [
+      "floral",
+      "pine"
+    ],
+    "popularity": 77
+  },
+  {
+    "id": "pinene",
+    "name": "Pinene",
+    "family": "Pine",
+    "flavor": "Piney, fresh, sharp",
+    "common": "Found in pine needles, rosemary, and basil",
+    "notes": "Increases alertness and focus; may counteract THC-induced fog.",
+    "aliases": [
+      "Alpha-Pinene",
+      "Beta-Pinene"
+    ],
+    "effects": [
+      "focus",
+      "alertness",
+      "memory"
+    ],
+    "aroma": [
+      "pine",
+      "fresh"
+    ],
+    "popularity": 92
+  },
+  {
+    "id": "bisabolol",
+    "name": "Bisabolol",
+    "family": "Floral",
+    "flavor": "Soft, sweet, chamomile-like",
+    "common": "Found in chamomile and candeia tree oil",
+    "notes": "Gentle and soothing; known for skin healing and anti-irritant effects.",
+    "effects": [
+      "soothing",
+      "calm"
+    ],
+    "aroma": [
+      "floral",
+      "honey"
+    ],
+    "popularity": 65
+  }
+]

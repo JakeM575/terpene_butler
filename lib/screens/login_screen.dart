@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
+import '../services/push_service.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 
@@ -40,7 +40,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _clearLocalCache() async {
     final prefs = await SharedPreferences.getInstance();
     final toRemove = <String>[
-      'selected_effect',
+      'selected_effect', // legacy single
+      'selected_effects', // ✅ add: new multi-select list
       'selected_flavors',
       'selected_terpenes',
       'favorites',
@@ -83,14 +84,15 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (!hasSeenWelcome) {
-      Navigator.pushReplacementNamed(context, 'welcome');
+      Navigator.pushReplacementNamed(context, '/welcome');
       return;
     }
 
     if (!onboardingComplete) {
-      Navigator.pushReplacementNamed(context, 'onboarding_goal');
+      // ✅ go to AI flavor intro (not goal screen)
+      Navigator.pushReplacementNamed(context, '/onboarding_flavor_intro');
     } else {
-      Navigator.pushReplacementNamed(context, 'bottom_nav');
+      Navigator.pushReplacementNamed(context, '/bottom_nav');
     }
   }
 
@@ -117,13 +119,16 @@ class _LoginScreenState extends State<LoginScreen> {
         throw Exception('Authentication failed — no user returned.');
       }
 
+      await PushService.i.init();
+
       // Account bleed prevention
       final prefs = await SharedPreferences.getInstance();
       final lastUid = prefs.getString('last_uid');
       if (lastUid != null && lastUid != user.uid) {
         await _clearLocalCache();
         await prefs.setBool('onboarding_complete', false);
-        await prefs.setBool('has_seen_welcome', false); // ✅ ensure welcome shows for new UID
+        await prefs.setBool(
+            'has_seen_welcome', false); // ✅ ensure welcome shows for new UID
       }
       await prefs.setString('last_uid', user.uid);
 
@@ -170,13 +175,16 @@ class _LoginScreenState extends State<LoginScreen> {
         throw Exception('Google Sign-In failed — no user returned.');
       }
 
+      await PushService.i.init();
+
       // Account bleed prevention
       final prefs = await SharedPreferences.getInstance();
       final lastUid = prefs.getString('last_uid');
       if (lastUid == null || lastUid != user.uid) {
         await _clearLocalCache();
         await prefs.setBool('onboarding_complete', false);
-        await prefs.setBool('has_seen_welcome', false); // ✅ ensure welcome shows for new UID
+        await prefs.setBool(
+            'has_seen_welcome', false); // ✅ ensure welcome shows for new UID
       }
       await prefs.setString('last_uid', user.uid);
 

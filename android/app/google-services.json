@@ -1,26 +1,67 @@
 {
   "project_info": {
-    "project_number": "536798219639",
-    "project_id": "terpenebutler-app",
-    "storage_bucket": "terpenebutler-app.firebasestorage.app"
+    "project_number": "612686844585",
+    "project_id": "terpene-butler",
+    "storage_bucket": "terpene-butler.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:536798219639:android:475aa006364aece7f3a572",
+        "mobilesdk_app_id": "1:612686844585:android:8c378cfe47cdd9704d4fb8",
         "android_client_info": {
-          "package_name": "com.example.terpene_butler"
+          "package_name": "com.terpenebutler.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "612686844585-h1bp0n34u95mgsrf2kahe2uhtn15t9qp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.terpenebutler.app",
+            "certificate_hash": "84520e002b3ca55a2e1271708d00e566a44e68ab"
+          }
+        },
+        {
+          "client_id": "612686844585-it2jiuktju811r8l2pf5bv81qe0aq2h2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.terpenebutler.app",
+            "certificate_hash": "5d92730ab3b5f8e55c51b4c65d17cfac65ce65bb"
+          }
+        },
+        {
+          "client_id": "612686844585-vgc6c7dpv1dftj6hdajffega4ksg19cj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.terpenebutler.app",
+            "certificate_hash": "7938272ce7ca5b36616713441db168926370a1e5"
+          }
+        },
+        {
+          "client_id": "612686844585-cpqbmiqb4em1lfmo0hf3hoak9r6vk8qc.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyBlmNWP1HZDv3zEvB6g9EHNeLBrZuxBf3A"
+          "current_key": "AIzaSyAUNHpqfAGfzw7LN7pKRv19kpOwEEo_sJg"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "612686844585-cpqbmiqb4em1lfmo0hf3hoak9r6vk8qc.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.terpenebutler.app"
+              }
+            }
+          ]
         }
       }
     }

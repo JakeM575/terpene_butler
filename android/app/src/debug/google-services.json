@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "612686844585",
+    "project_id": "terpene-butler",
+    "storage_bucket": "terpene-butler.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:612686844585:android:8c378cfe47cdd9704d4fb8",
+        "android_client_info": {
+          "package_name": "com.terpenebutler.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "612686844585-cpqbmiqb4em1lfmo0hf3hoak9r6vk8qc.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAUNHpqfAGfzw7LN7pKRv19kpOwEEo_sJg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "612686844585-cpqbmiqb4em1lfmo0hf3hoak9r6vk8qc.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.terpenebutler.app"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

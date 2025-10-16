@@ -1,19 +1,127 @@
-// firestore.rules
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Authenticated user can only read/write their own doc + subcollections
-    match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    // ── Helpers ────────────────────────────────────────────────────────────────
+    function isSignedIn() { return request.auth != null; }
+    function isAdmin()    { return isSignedIn() && request.auth.token.role == "admin"; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
 
-      // Any nested collection (e.g., /users/{uid}/recent, /favorites, etc.)
-      match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
-      }
+    // ── Public Card Catalog (admin writes) ─────────────────────────────────────
+    match /card_catalog/{cardId} {
+      allow read:  if true;
+      allow write: if isAdmin();
     }
 
-    // Everything else locked down
+    // ── Butler Cards (admin writes) ────────────────────────────────────────────
+    match /cards/{cardId} {
+      allow read:  if true;
+      allow write: if isAdmin();
+    }
+
+    // ── User Card Inventory (owner read; server-only write) ────────────────────
+    match /user_cards/{uid}/cards/{docId} {
+      allow read:  if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ── Earnable: user event logging (owner create/read; no updates/deletes) ──
+    match /user_events/{uid}/events/{eventId} {
+      allow create: if isOwner(uid);
+      allow read:   if isOwner(uid);
+      allow update, delete: if false;
+    }
+
+    // ── Earnable: rewards tokens (owner read; server-only write) ───────────────
+    match /user_rewards/{uid}/rewards/{rewardId} {
+      allow read:  if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ── Earn rules (admin-config; optional client read) ────────────────────────
+    match /earn_rules/{ruleId} {
+      allow read:  if isSignedIn();   // set to 'true' for fully public
+      allow write: if isAdmin();
+    }
+
+    // ── Claims audit (server-only) ─────────────────────────────────────────────
+    match /claims/{claimId} {
+      allow read, write: if false;
+    }
+
+    // ── User Profile (owner RW) ────────────────────────────────────────────────
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // ── Owner subcollections (favorites, ratings, recently_viewed, notes, etc.)
+    match /users/{uid}/{sub=**} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // Explicit allowance for known subcollections (optional; kept for clarity)
+    match /users/{uid}/favorites/{favId} { allow read, write: if isOwner(uid); }
+    match /users/{uid}/ratings/{doc}     { allow read, write: if isOwner(uid); }
+    match /users/{uid}/recent/{doc}      { allow read, write: if isOwner(uid); }
+    match /users/{uid}/notes/{doc}       { allow read, write: if isOwner(uid); }
+
+    // ── Butler Connect: public anonymized profiles (client read; server write) ─
+    match /publicProfiles/{uid} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // ── Butler Connect: search pool/index (client read; server write) ──────────
+    match /connectPool/{uid} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // ── Butler Connect: materialized matches (owner read; server write) ────────
+    match /connectMatches/{uid}/peers/{peerUid} {
+      allow read:  if isOwner(uid);
+      allow write: if false;
+    }
+
+    // ── Butler Connect: cheers (client read; server write) ─────────────────────
+    match /cheers/{pairId}/days/{dateId} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+
+    // ── Public Strain Catalog (read-only) ──────────────────────────────────────
+    match /strains/{doc} {
+      allow read:  if true;        // set to isSignedIn() to auth-gate
+      allow write: if false;
+    }
+    match /curated_strains/{doc} {
+      allow read:  if true;
+      allow write: if false;
+    }
+
+    // ── Nearby Dispensaries (beta read) ────────────────────────────────────────
+    match /dispensaries/{docId} {
+      allow read:  if true;        // tighten to isSignedIn() post-beta
+      allow write: if false;
+    }
+
+    // ── Partner stores (public read; admin write) ──────────────────────────────
+    match /partners/{storeId} {
+      allow read:  if true;
+      allow write: if isAdmin();
+    }
+
+    // ── ✅ Products (public read of enabled items; server-only writes) ─────────
+    match /products/{pid} {
+      // Only allow reading documents that are explicitly enabled
+      allow read:  if resource.data.enabled == true;
+      // Optional extra hardening (uncomment if you want to restrict to edibles)
+      // allow read: if resource.data.enabled == true && resource.data.type == "edible";
+      allow write: if false;
+    }
+
+    // ── Deny-everything-else fallback ──────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;
     }

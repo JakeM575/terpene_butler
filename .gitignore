@@ -43,3 +43,12 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# 🚫 BLOCK Flutter v1 embedding leftovers
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+android/app/src/main/java/io/flutter/plugins/**
+.env*
+serviceAccount.json
+
+# firebase params\ n.env.terpene-butler
+functions/.env*

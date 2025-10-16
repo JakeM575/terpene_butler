@@ -44,19 +44,22 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBlmNWP1HZDv3zEvB6g9EHNeLBrZuxBf3A',
-    appId: '1:536798219639:android:475aa006364aece7f3a572',
-    messagingSenderId: '536798219639',
-    projectId: 'terpenebutler-app',
-    storageBucket: 'terpenebutler-app.firebasestorage.app',
+    apiKey: 'AIzaSyAUNHpqfAGfzw7LN7pKRv19kpOwEEo_sJg',
+    appId: '1:612686844585:android:8c378cfe47cdd9704d4fb8',
+    messagingSenderId: '612686844585',
+    projectId: 'terpene-butler',
+    storageBucket: 'terpene-butler.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyDtep_4fTc1UPLKdYQr16pObr1LfTaEjAo',
-    appId: '1:536798219639:ios:92aae6c305082624f3a572',
-    messagingSenderId: '536798219639',
-    projectId: 'terpenebutler-app',
-    storageBucket: 'terpenebutler-app.firebasestorage.app',
+    apiKey: 'AIzaSyBUM-a17Vy7cBCIQZKun2UEOshY59BaaQI',
+    appId: '1:612686844585:ios:b68926e07b4292454d4fb8',
+    messagingSenderId: '612686844585',
+    projectId: 'terpene-butler',
+    storageBucket: 'terpene-butler.firebasestorage.app',
+    androidClientId: '612686844585-h1bp0n34u95mgsrf2kahe2uhtn15t9qp.apps.googleusercontent.com',
+    iosClientId: '612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq.apps.googleusercontent.com',
     iosBundleId: 'com.terpenebutler.app',
   );
+
 }

@@ -5,9 +5,10 @@ import '../services/firestore_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class FlavorSelectionScreen extends StatefulWidget {
-  final String? effect;
+  final String? effect; // legacy pass-through (kept for compatibility)
 
   const FlavorSelectionScreen({super.key, this.effect});
+
   @override
   State<FlavorSelectionScreen> createState() => _FlavorSelectionScreenState();
 }
@@ -15,7 +16,7 @@ class FlavorSelectionScreen extends StatefulWidget {
 class _FlavorSelectionScreenState extends State<FlavorSelectionScreen> {
   final List<String> _selectedFlavors = [];
 
-  final List<String> flavors = [
+  final List<String> flavors = const [
     'Citrus',
     'Earthy',
     'Fruity',
@@ -26,34 +27,39 @@ class _FlavorSelectionScreenState extends State<FlavorSelectionScreen> {
     'Berry',
   ];
 
-  void _continue() async {
+  Future<void> _continue() async {
     HapticFeedback.lightImpact();
 
-    // Save the selected flavors
+    // 1) Save flavors locally
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('selected_flavors', _selectedFlavors);
-    await FirestoreService.instance.setSelectedFlavors(
-      _selectedFlavors,
-      uid: FirebaseAuth.instance.currentUser!.uid,
-    );
 
-    // Save the selected effect (optional but helpful)
+    // 2) Save flavors remotely (best effort)
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      try {
+        await FirestoreService.instance.setSelectedFlavors(
+          _selectedFlavors,
+          uid: user.uid,
+        );
+      } catch (_) {
+        // non-fatal: continue flow even if Firestore write fails
+      }
+    }
+
+    // 3) Legacy migration: if a single effect was passed in, fold into multi-select key.
     final passedEffect = widget.effect;
     if (passedEffect != null && passedEffect.isNotEmpty) {
-      await prefs.setString('selected_effect', passedEffect);
-      if (!mounted) return;
-      Navigator.pushNamed(
-        context,
-        'terpene_profile',
-        arguments: {
-          'effect': passedEffect,
-          'selectedTerpenes': [],
-        },
-      );
-    } else {
-      if (!mounted) return;
-      Navigator.pushNamed(context, 'explore_effects');
+      final existing = prefs.getStringList('selected_effects') ?? const <String>[];
+      if (!existing.contains(passedEffect)) {
+        final updated = [...existing, passedEffect];
+        await prefs.setStringList('selected_effects', updated);
+      }
     }
+
+    // 4) Always proceed to Explore Effects (linear onboarding).
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(context, '/explore_effects');
   }
 
   @override
@@ -101,7 +107,9 @@ class _FlavorSelectionScreenState extends State<FlavorSelectionScreen> {
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 14),
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(14),
                         color: isSelected
@@ -116,8 +124,7 @@ class _FlavorSelectionScreenState extends State<FlavorSelectionScreen> {
                         boxShadow: isSelected
                             ? [
                                 BoxShadow(
-                                  color:
-                                      const Color(0xFFC5A253).withOpacity(0.7),
+                                  color: const Color(0xFFC5A253).withOpacity(0.7),
                                   blurRadius: 12,
                                   spreadRadius: 1,
                                 )

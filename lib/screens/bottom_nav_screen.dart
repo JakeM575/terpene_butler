@@ -1,3 +1,4 @@
+// lib/screens/bottom_nav_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,26 +9,49 @@ import 'concierge_prompt_screen.dart';
 import 'favorites_screen.dart';
 import 'profile_screen.dart';
 import 'recommended_screen.dart';
+import 'terpene_catalog_screen.dart';
 
 class BottomNavScreen extends StatefulWidget {
   const BottomNavScreen({super.key});
+
+  // 👉 Programmatic switcher to the Profile tab (index 4)
+  static const int profileTabIndex = 4;
+  static void goToProfile(BuildContext context) {
+    final state = context.findAncestorStateOfType<_BottomNavScreenState>();
+    state?.setState(() => state._currentIndex = profileTabIndex);
+  }
 
   @override
   State<BottomNavScreen> createState() => _BottomNavScreenState();
 }
 
 class _BottomNavScreenState extends State<BottomNavScreen> {
+  static const int _conciergeIndex = 2;
+  static const int _catalogIndex = 6;
+
+  static const _kConciergeBadgeKey = 'has_new_concierge';
+  static const _kCatalogBadgeKey = 'has_new_catalog';
+
   int _currentIndex = 0;
   bool _hasNewConcierge = false;
+  bool _hasNewCatalog = false;
+
+  _BottomNavScreenState() {
+    assert(
+      _screens.length == _labels.length && _labels.length == _icons.length,
+      'BottomNav: screens/labels/icons lengths must match',
+    );
+  }
 
   // Cache screens so they don't rebuild on every tab switch
-  late final List<Widget> _screens = const [
-    HomeScreen(),
-    ExploreEffectsScreen(),
-    ConciergePromptScreen(),
-    FavoritesScreen(),
-    ProfileScreen(),
-    RecommendedScreen(),
+  late final List<Widget> _screens = [
+    const HomeScreen(),
+    const ExploreEffectsScreen(),
+    const ConciergePromptScreen(), // index 2
+    const FavoritesScreen(),
+    const ProfileScreen(),
+    const RecommendedScreen(),
+    TerpeneCatalogScreen(), // index 6 (not const)
   ];
 
   final List<String> _labels = const [
@@ -37,6 +61,7 @@ class _BottomNavScreenState extends State<BottomNavScreen> {
     'Favorites',
     'Profile',
     'Recommended',
+    'Catalog',
   ];
 
   final List<IconData> _icons = const [
@@ -46,42 +71,49 @@ class _BottomNavScreenState extends State<BottomNavScreen> {
     Icons.favorite,
     Icons.person,
     Icons.auto_awesome,
+    Icons.local_florist_outlined,
   ];
 
   @override
   void initState() {
     super.initState();
     _loadConciergeBadge();
+    _loadCatalogBadge();
   }
 
   Future<void> _loadConciergeBadge() async {
     final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _hasNewConcierge = prefs.getBool('has_new_concierge') ?? false;
-    });
+    setState(() => _hasNewConcierge = prefs.getBool(_kConciergeBadgeKey) ?? false);
   }
 
   Future<void> _clearConciergeBadge() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('has_new_concierge', false);
-    setState(() => _hasNewConcierge = false);
+    await prefs.setBool(_kConciergeBadgeKey, false);
+    if (mounted) setState(() => _hasNewConcierge = false);
   }
 
-  Widget _navIcon(int i) {
-    final icon = Icon(_icons[i]);
-    // Concierge tab is index 2
-    if (i != 2 || !_hasNewConcierge) return icon;
+  Future<void> _loadCatalogBadge() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() => _hasNewCatalog = prefs.getBool(_kCatalogBadgeKey) ?? false);
+  }
 
-    // Tiny glow around the Concierge icon
+  Future<void> _setCatalogBadge(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kCatalogBadgeKey, value);
+    if (mounted) setState(() => _hasNewCatalog = value);
+  }
+
+  Future<void> _clearCatalogBadge() async => _setCatalogBadge(false);
+
+  Widget _glow(Widget child) {
     return Stack(
       alignment: Alignment.center,
       children: [
-        // Soft animated glow
         TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.7, end: 1.0),
           duration: const Duration(seconds: 1),
           curve: Curves.easeInOut,
-          builder: (context, val, child) {
+          builder: (_, val, __) {
             return Container(
               width: 34 * val,
               height: 34 * val,
@@ -98,9 +130,18 @@ class _BottomNavScreenState extends State<BottomNavScreen> {
             );
           },
         ),
-        icon,
+        child,
       ],
     );
+  }
+
+  Widget _navIcon(int i) {
+    final icon = Icon(_icons[i]);
+
+    if (i == _conciergeIndex && _hasNewConcierge) return _glow(icon);
+    if (i == _catalogIndex && _hasNewCatalog) return _glow(icon);
+
+    return icon;
   }
 
   @override
@@ -119,10 +160,14 @@ class _BottomNavScreenState extends State<BottomNavScreen> {
         type: BottomNavigationBarType.fixed,
         onTap: (index) async {
           HapticFeedback.selectionClick();
-          // If opening Concierge tab, clear the glow
-          if (index == 2 && _hasNewConcierge) {
+
+          if (index == _conciergeIndex && _hasNewConcierge) {
             await _clearConciergeBadge();
           }
+          if (index == _catalogIndex && _hasNewCatalog) {
+            await _clearCatalogBadge();
+          }
+
           setState(() => _currentIndex = index);
         },
         items: List.generate(_labels.length, (i) {

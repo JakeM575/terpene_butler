@@ -1,22 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../data/strain_data.dart';
+import '../models/strain_data.dart';
 
 class ConciergeRecommendationScreen extends StatelessWidget {
   final String effect;
 
   const ConciergeRecommendationScreen({super.key, required this.effect});
 
+  // Safe number parser
+  double _asDouble(dynamic v) {
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v) ?? 0.0;
+    return 0.0;
+  }
+
   List<Map<String, dynamic>> getRecommendedStrains() {
     final List<Map<String, dynamic>> allStrains = strainData;
 
+    final e = effect.toLowerCase().trim();
     final matching = allStrains.where((strain) {
-      final description =
-          (strain['description'] ?? '').toString().toLowerCase();
-      return description.contains(effect.toLowerCase());
+      final description = (strain['description'] ?? '').toString().toLowerCase();
+      return description.contains(e);
     }).toList();
 
-    matching.sort((a, b) => (b['rating'] ?? 0).compareTo(a['rating'] ?? 0));
+    // Sort by numeric rating desc, safely
+    matching.sort((a, b) => _asDouble(b['rating']).compareTo(_asDouble(a['rating'])));
     return matching.take(3).toList();
   }
 
@@ -72,7 +80,7 @@ class ConciergeRecommendationScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    strain['name'] ?? 'Unnamed Strain',
+                    (strain['name'] ?? 'Unnamed Strain').toString(),
                     style: const TextStyle(
                       fontFamily: 'PlayfairDisplay',
                       fontSize: 18,
@@ -81,7 +89,7 @@ class ConciergeRecommendationScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    strain['description'] ?? 'No description.',
+                    (strain['description'] ?? 'No description.').toString(),
                     style: const TextStyle(
                       fontSize: 14,
                       color: Colors.white70,
@@ -94,7 +102,7 @@ class ConciergeRecommendationScreen extends StatelessWidget {
                       HapticFeedback.selectionClick();
                       Navigator.pushNamed(
                         context,
-                        'strain_detail',
+                        '/strain_detail', // ✅ add leading slash
                         arguments: strain,
                       );
                     },
@@ -102,7 +110,7 @@ class ConciergeRecommendationScreen extends StatelessWidget {
                       backgroundColor: const Color(0xFFC5A253),
                       foregroundColor: Colors.black,
                       padding: const EdgeInsets.symmetric(
-                          vertical: 12, horizontal: 16),
+                        vertical: 12, horizontal: 16),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),

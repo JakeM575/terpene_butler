@@ -1,0 +1,21 @@
+{
+  "fields": {
+    "art": { "mapValue": { "fields": {
+      "front_url": { "stringValue": "https://firebasestorage.googleapis.com/v0/b/terpene-butler.firebasestorage.app/o/cards%2Fpinene_front.png?alt=media" },
+      "back_url":  { "stringValue": "https://firebasestorage.googleapis.com/v0/b/terpene-butler.firebasestorage.app/o/cards%2Fpinene_back.png?alt=media" }
+    }}},
+    "drop_status": { "stringValue": "live" },
+    "edition":     { "stringValue": "No. 001/500" },
+    "enabled":     { "booleanValue": true },
+    "meta": { "mapValue": { "fields": {
+      "short_caption": { "stringValue": "Fresh pine clarity." },
+      "slug":          { "stringValue": "butler-pinene" },
+      "name":          { "stringValue": "Butler Pinene" },
+      "rarity":        { "stringValue": "Butler" },
+      "terpene":       { "stringValue": "pinene" },
+      "total_supply":  { "integerValue": 500 }
+    }}},
+    "next_serial":  { "integerValue": 1 },
+    "minted_count": { "integerValue": 0 }
+  }
+}

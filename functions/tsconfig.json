@@ -1,16 +1,18 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
-    "lib": ["ES2020"],                 // ✅ make std libs explicit
-    "module": "commonjs",
-    "moduleResolution": "node",       // ✅ resolve the Node way
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "outDir": "lib",
     "rootDir": "src",
     "strict": true,
     "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
-    "types": ["node"]                 // ✅ include ONLY Node types (keeps babel types out)
+    "sourceMap": true,
+    "resolveJsonModule": true,
+    "types": ["node"]
   },
-  "compileOnSave": true,
-  "include": ["src"]
+  "include": ["src/**/*.ts"]
 }

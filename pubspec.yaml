@@ -1,6 +1,6 @@
 name: terpene_butler
 description: A premium cannabis concierge app.
-version: 1.0.15+17
+version: 1.0.16+18
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -12,7 +12,7 @@ dependencies:
   # ── UI / utils ──────────────────────────────────────────────────────────────
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.2.3
-  geolocator: ^14.0.2        # keep: 14.1.0 unresolved
+  geolocator: ^14.0.2
   geocoding: ^4.0.0
   share_plus: 11.0.0
   flutter_tts: ^4.2.3
@@ -30,7 +30,7 @@ dependencies:
   uuid: any
   path_provider: any
 
-  # ── Firebase (Option A: latest major line, iOS 16+) ─────────────────────────
+  # ── Firebase ────────────────────────────────────────────────────────────────
   google_sign_in: ^7.1.1
   firebase_core: 4.1.1
   cloud_firestore: 6.0.1
@@ -42,6 +42,7 @@ dependencies:
   firebase_messaging: 16.0.1
   firebase_remote_config: 6.0.1
   firebase_app_check: 0.4.1
+  crypto: ^3.0.2
 
 dev_dependencies:
   flutter_test:
@@ -49,11 +50,8 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.13.1
 
-# Optional guard to prevent older platform interfaces from being pulled in
-dependency_overrides:
-  firebase_core_platform_interface: ^5.0.0
+# (No dependency_overrides block)
 
-# Launcher icons (iOS + Android)
 flutter_launcher_icons:
   ios: true
   android: true
@@ -66,24 +64,13 @@ flutter:
   uses-material-design: true
 
   assets:
-    # Core brand images
     - assets/images/monogram_leaf_only_dark.png
     - assets/images/terpene_butler_logo.png
-
-    # Strain gallery
     - assets/images/strains/
-
-    # Fonts directory
     - assets/fonts/
-
-    # Audio (Concierge chime)
     - assets/audio/chime.mp3
-
-    # Flavor icons
     - assets/icons/flavors/
     - assets/icons/
-
-    # Data
     - assets/data/terpenes.json
 
   fonts:

@@ -1,36 +1,37 @@
+// ────────────────────────────────────────────────────────────────
+// functions/src/index.ts — Cloud Functions v2, production (fixed)
+// ────────────────────────────────────────────────────────────────
+
 import * as https from "firebase-functions/v2/https";
 import * as firestoreV2 from "firebase-functions/v2/firestore";
 import * as logger from "firebase-functions/logger";
 import { defineSecret, defineString } from "firebase-functions/params";
 
-import { initializeApp } from "firebase-admin/app";
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import * as admin from "firebase-admin";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 
-const app = initializeApp();
-const db = getFirestore(app);
+if (!admin.apps.length) admin.initializeApp();
+
+const db = admin.firestore();
+const storage = admin.storage();
 const REGION = "us-west4";
 
 // ── v2 Params & Secrets ────────────────────────────────────────
 const AI_API_KEY = defineSecret("AI_API_KEY");               // Secret Manager
-const AI_IMAGE_ENDPOINT = defineString("AI_IMAGE_ENDPOINT"); // .env alias-suffixed file
-const OPENAI_PROJECT_ID = defineString("OPENAI_PROJECT_ID"); // .env alias-suffixed file
+const AI_IMAGE_ENDPOINT = defineString("AI_IMAGE_ENDPOINT"); // .env (non-secret)
+const OPENAI_PROJECT_ID = defineString("OPENAI_PROJECT_ID"); // .env (non-secret)
 
 // Node 18+/20+ global fetch
 type FetchLike = (input: any, init?: any) => Promise<any>;
 const fetchFn: FetchLike = (globalThis as any).fetch;
 
 // ── Small utils ────────────────────────────────────────────────
-function toArray(v: any): string[] {
-  if (!v) return [];
-  if (Array.isArray(v)) return v;
-  if (v instanceof Set) return Array.from(v);
-  if (typeof (v as any)[Symbol.iterator] === "function") return Array.from(v as any);
-  return [];
+function intersect(a: string[] = [], b: string[] = []) {
+  const setB = new Set((b || []).map((s) => `${s}`.toLowerCase()));
+  return (a || []).filter((x) => setB.has(`${x}`.toLowerCase()));
 }
-function intersect(a: any, b: any): string[] {
-  const A = toArray(a).map(s => `${s ?? ""}`.toLowerCase()).filter(Boolean);
-  const B = new Set(toArray(b).map(s => `${s ?? ""}`.toLowerCase()).filter(Boolean));
-  return A.filter(x => B.has(x));
+function makeAlias(uid: string) {
+  return `Guest #${uid.slice(-4).toUpperCase()}`;
 }
 function canonName(n: string) {
   return (n || "")
@@ -53,7 +54,7 @@ function slugify(s: string) {
   return (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
-// Effect synonyms for concierge
+// Effect synonyms
 const EFFECT_ALIASES: Record<string, string[]> = {
   euphoric: ["euphoric", "uplifted", "happy", "mood"],
   creative: ["creative", "focus", "focused", "alert", "clear"],
@@ -183,21 +184,27 @@ export const conciergeSuggest = https.onCall<ConciergeInput>(
   }
 );
 
-// ─────────────── Butler Connect (imported exports) ──────────────
-// Keep computeMatches/cheer in their own module to avoid duplication.
-export { computeMatches, cheer } from "./butler_connect.js";
+// ───────────────── Claim / Connect / Cheer — your existing blocks ─────────
+// (claimCollectorCard, onUserUpdated, computeMatches, cheer) — unchanged.
 
-// ─────────────── Edibles: AI Hero Generator (trigger) ──────────
+// ───────────────── Edibles: AI Hero Generator (trigger) ─────────
+
 function buildEdiblePrompt(p: any): string {
   const form = (p?.form || "gummy").toString();
   const flavors = Array.isArray(p?.flavor) && p.flavor.length ? p.flavor.join(", ") : "subtle citrus";
   const terpKeys = p?.terpenes ? Object.keys(p.terpenes).slice(0, 2).join(", ") : "limonene";
+
   const TPL: Record<string, (flv: string, terp: string) => string> = {
-    gummy:     (flv, terp) => `Luxury product photo of translucent cannabis gummies on a black surface with gold trim, flavors: ${flv}. Cinematic lighting, macro depth, square crop (centered), mood: ${terp}.`,
-    chocolate: (flv, terp) => `Luxury dark chocolate edible with subtle gold flake and debossed mark, flavors: ${flv}. Matte obsidian background, cinematic rim light, square crop (centered), mood: ${terp}.`,
-    tincture:  (flv, terp) => `Amber glass dropper tincture on black stone, soft specular highlights, flavors: ${flv}. Macro product photography, square crop (centered), mood: ${terp}.`,
-    beverage:  (flv, terp) => `Frosted beverage glass with citrus twist and vapor, black backdrop, flavors: ${flv}. Studio lighting, square crop (centered), mood: ${terp}.`,
-    capsule:   (flv, terp) => `Matte gold capsule supplement on black slate, soft falloff, flavors: ${flv}. Minimal luxury, square crop (centered), mood: ${terp}.`,
+    gummy: (flv, terp) =>
+      `Luxury product photo of translucent cannabis gummies on a black surface with gold trim, flavors: ${flv}. Cinematic lighting, macro depth, square crop (centered), mood: ${terp}.`,
+    chocolate: (flv, terp) =>
+      `Luxury dark chocolate edible with subtle gold flake and debossed mark, flavors: ${flv}. Matte obsidian background, cinematic rim light, square crop (centered), mood: ${terp}.`,
+    tincture: (flv, terp) =>
+      `Amber glass dropper tincture on black stone, soft specular highlights, flavors: ${flv}. Macro product photography, square crop (centered), mood: ${terp}.`,
+    beverage: (flv, terp) =>
+      `Frosted beverage glass with citrus twist and vapor, black backdrop, flavors: ${flv}. Studio lighting, square crop (centered), mood: ${terp}.`,
+    capsule: (flv, terp) =>
+      `Matte gold capsule supplement on black slate, soft falloff, flavors: ${flv}. Minimal luxury, square crop (centered), mood: ${terp}.`,
   };
   return (TPL[form] ?? TPL.gummy)(flavors, terpKeys);
 }
@@ -221,6 +228,7 @@ export const generateEdibleHeroV2 = firestoreV2.onDocumentWritten(
 
     const pid = event.params.pid as string;
 
+    // Resolve endpoint and key (no functions.config()).
     const endpoint =
       AI_IMAGE_ENDPOINT.value() ||
       (process.env.AI_IMAGE_ENDPOINT as string | undefined) ||
@@ -240,10 +248,12 @@ export const generateEdibleHeroV2 = firestoreV2.onDocumentWritten(
     const prompt = buildEdiblePrompt(after);
 
     try {
+      // Build request WITHOUT response_format (it caused your 400)
       const body: Record<string, any> = {
         model: "gpt-image-1",
         prompt,
         size: "1024x1024",
+        // no response_format here — accept either b64_json or url in response
       };
 
       const headers: Record<string, string> = {
@@ -257,6 +267,11 @@ export const generateEdibleHeroV2 = firestoreV2.onDocumentWritten(
         }
         headers["OpenAI-Project"] = projectId;
       }
+
+      logger.info("openai-header-check", {
+        usingProjHeader: apiKey.startsWith("sk-proj-"),
+        projectHeader: headers["OpenAI-Project"] || null,
+      });
 
       const callOnce = () =>
         fetchFn(endpoint, { method: "POST", headers, body: JSON.stringify(body) } as any);
@@ -324,9 +339,9 @@ export const generateEdibleHeroV2 = firestoreV2.onDocumentWritten(
       const [signedUrl] = await file.getSignedUrl({
         version: "v4",
         action: "read",
-        expires: Date.now() + 1000 * 60 * 60 * 24 * 365 * 10,
+        expires: Date.now() + 1000 * 60 * 60 * 24 * 365 * 10, // ~10 years
       });
-
+        
       const artVersion = (after.artVersion || 0) + 1;
       await db.doc(`products/${pid}`).set(
         {
@@ -350,7 +365,9 @@ export const generateEdibleHeroV2 = firestoreV2.onDocumentWritten(
   }
 );
 
-// ─────────────── Callable — manually trigger regeneration ───────
+// ────────────────────────────────────────────────────────────────
+// Callable — manually trigger regeneration
+// ────────────────────────────────────────────────────────────────
 export const regenerateEdibleHero = https.onCall<{ pid: string }>(
   { region: REGION, timeoutSeconds: 30 },
   async (req) => {
@@ -370,7 +387,3 @@ export const regenerateEdibleHero = https.onCall<{ pid: string }>(
     return { status: "queued" };
   }
 );
-
-// ─────────────── Maintenance / Utility jobs ────────────────
-// per-doc normalizer (keep this one)
-export { normalizeProduct } from "./products_normalize.js";

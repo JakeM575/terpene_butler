@@ -67,4 +67,5 @@ class DefaultFirebaseOptions {
     iosClientId: '612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq.apps.googleusercontent.com',
     iosBundleId: 'com.terpenebutler.app',
   );
+
 }

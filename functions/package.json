@@ -11,17 +11,17 @@
     "build": "tsc",
     "format": "prettier --write .",
     "check": "prettier --check . && eslint . --ext .js,.ts",
-    "serve": "firebase emulators:start --only functions",
-    "shell": "firebase functions:shell",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "shell": "npm run build && firebase functions:shell",
     "start": "npm run shell",
-    "deploy": "firebase deploy --only functions",
+    "predeploy": "npm run build",
+    "deploy": "npm run build && firebase deploy --only functions",
     "logs": "firebase functions:log"
   },
   "dependencies": {
     "firebase-admin": "^13.5.0",
     "firebase-functions": "^6.5.0",
-    "firebase-tools": "^14.19.1",
-    "node-fetch": "^3.3.2"
+    "firebase-tools": "^14.19.1"
   },
   "devDependencies": {
     "@types/node": "^24.3.1",

@@ -327,8 +327,9 @@ exports.generateEdibleHeroV2 = firestoreV2.onDocumentWritten({
             resumable: false,
         });
         const [signedUrl] = await file.getSignedUrl({
+            version: "v4",
             action: "read",
-            expires: "03-09-2491",
+            expires: Date.now() + 1000 * 60 * 60 * 24 * 365 * 10, // ~10 years
         });
         const artVersion = (after.artVersion || 0) + 1;
         await db.doc(`products/${pid}`).set({

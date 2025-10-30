@@ -387,3 +387,4 @@ export const regenerateEdibleHero = https.onCall<{ pid: string }>(
     return { status: "queued" };
   }
 );
+

@@ -1,1 +1,68 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"terpene-butler","appId":"1:612686844585:android:8c378cfe47cdd9704d4fb8","fileOutput":"android/app/google-services.json"}},"ios":{"default":{"projectId":"terpene-butler","appId":"1:612686844585:ios:b68926e07b4292454d4fb8","uploadDebugSymbols":true,"fileOutput":"ios/Runner/GoogleService-Info.plist"}},"dart":{"lib/firebase_options.dart":{"projectId":"terpene-butler","configurations":{"android":"1:612686844585:android:8c378cfe47cdd9704d4fb8","ios":"1:612686844585:ios:b68926e07b4292454d4fb8"}}}}},"firestore":{"rules":"firestore.rules","indexes":"firestore.indexes.json"},"functions":[{"source":"functions","codebase":"default","ignore":["node_modules",".git","firebase-debug.log","firebase-debug.*.log","*.local"],"predeploy":["npm --prefix \"$RESOURCE_DIR\" run lint"]}],"emulators":{"firestore":{"port":8080},"functions":{"port":5001},"ui":{"enabled":true,"port":4000},"singleProjectMode":true},"storage":[{"bucket":"terpene-butler.firebasestorage.app","rules":"storage.rules"}]}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "terpene-butler",
+          "appId": "1:612686844585:android:8c378cfe47cdd9704d4fb8",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "terpene-butler",
+          "appId": "1:612686844585:ios:b68926e07b4292454d4fb8",
+          "uploadDebugSymbols": true,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "terpene-butler",
+          "configurations": {
+            "android": "1:612686844585:android:8c378cfe47cdd9704d4fb8",
+            "ios": "1:612686844585:ios:b68926e07b4292454d4fb8"
+          }
+        }
+      }
+    }
+  },
+
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "nodejs20",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ],
+      "dotenv": ".env.prod"
+    }
+  ],
+
+  "storage": [
+    {
+      "bucket": "terpene-butler.appspot.com",
+      "rules": "storage.rules"
+    }
+  ],
+
+  "emulators": {
+    "firestore": { "port": 8080 },
+    "functions": { "port": 5001 },
+    "ui": { "enabled": true, "port": 4000 },
+    "singleProjectMode": true
+  }
+}

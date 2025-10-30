@@ -16,6 +16,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/edible.dart';
 import '../widgets/edible_card.dart';
 import '../services/analytics.dart';
+import '../screens/product_detail_screen.dart'; // ✅ direct push, no named route
 
 class EdiblesGridScreen extends StatefulWidget {
   const EdiblesGridScreen({super.key});
@@ -71,7 +72,7 @@ class _EdiblesGridScreenState extends State<EdiblesGridScreen> {
     final needle = _q.trim().toLowerCase();
     if (needle.isEmpty) return true;
     bool hit(String? s) => (s ?? '').toLowerCase().contains(needle);
-    final flavorsJoined = (e.flavor ?? const <String>[]).join(', ');
+    final flavorsJoined = e.flavor.join(', '); // flavor is non-nullable List<String>
     return hit(e.name) || hit(flavorsJoined);
   }
 
@@ -203,7 +204,7 @@ class _EdiblesGridScreenState extends State<EdiblesGridScreen> {
                       try {
                         items.add(Edible.fromMap(d.id, d.data()));
                       } catch (_) {
-                        // If your model differs, adapt this mapping.
+                        // swallow bad rows; avoid UI crash
                       }
                     }
 
@@ -227,7 +228,6 @@ class _EdiblesGridScreenState extends State<EdiblesGridScreen> {
 
                     return LayoutBuilder(
                       builder: (ctx, constraints) {
-                        // responsive columns
                         final w = constraints.maxWidth;
                         int cols = 2;
                         if (w >= 900) cols = 4;
@@ -253,10 +253,16 @@ class _EdiblesGridScreenState extends State<EdiblesGridScreen> {
                                   'name': edible.name,
                                   'form': edible.form,
                                 });
-                                Navigator.pushNamed(
-                                  context,
-                                  '/edible_detail', // adjust if your route differs
-                                  arguments: {'pid': edible.id},
+
+                                // ✅ Direct navigation (fixes your "no generator for /edible_detail" crash)
+                                final ref = FirebaseFirestore.instance
+                                    .collection('products')
+                                    .doc(edible.id);
+
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ProductDetailScreen(productRef: ref),
+                                  ),
                                 );
                               },
                             );
@@ -301,7 +307,7 @@ class _FormChip extends StatelessWidget {
       showCheckmark: false,
       selectedColor: _gold,
       backgroundColor: Colors.transparent,
-      side: BorderSide(color: _gold.withOpacity(0.6)),
+      side: BorderSide(color: _gold.withValues(alpha: 0.60)), // ✅ no deprecated withOpacity
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     );
   }

@@ -36,7 +36,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.regenerateEdibleHero = exports.generateEdibleHeroV2 = exports.conciergeSuggest = void 0;
+exports.claimCollectorCard = exports.regenerateEdibleHero = exports.generateEdibleHeroV2 = exports.conciergeSuggest = void 0;
 const https = __importStar(require("firebase-functions/v2/https"));
 const firestoreV2 = __importStar(require("firebase-functions/v2/firestore"));
 const logger = __importStar(require("firebase-functions/logger"));
@@ -368,4 +368,68 @@ exports.regenerateEdibleHero = https.onCall({ region: REGION, timeoutSeconds: 30
         throw new https.HttpsError("failed-precondition", "Not an edible");
     await ref.update({ regenerateAi: true, updatedAt: firestore_1.FieldValue.serverTimestamp() });
     return { status: "queued" };
+});
+exports.claimCollectorCard = https.onCall({ region: REGION, timeoutSeconds: 30, memory: "256MiB" }, async (req) => {
+    const uid = req.auth?.uid;
+    if (!uid)
+        throw new https.HttpsError("unauthenticated", "Login required");
+    const cardId = String(req.data?.cardId || "").trim();
+    if (!cardId)
+        throw new https.HttpsError("invalid-argument", "cardId required");
+    const cardRef = db.doc(`cards/${cardId}`);
+    const invRef = db.doc(`user_cards/${uid}/cards/${cardId}`);
+    const auditRef = db.doc(`claims/${uid}_${cardId}`);
+    return await db.runTransaction(async (tx) => {
+        const [cardSnap, invSnap, auditSnap] = await Promise.all([
+            tx.get(cardRef),
+            tx.get(invRef),
+            tx.get(auditRef),
+        ]);
+        if (!cardSnap.exists) {
+            throw new https.HttpsError("not-found", "Card not found");
+        }
+        // Card data and basic checks
+        const d = cardSnap.data() || {};
+        if (d.enabled !== true) {
+            throw new https.HttpsError("failed-precondition", "Card not enabled");
+        }
+        const totalSupply = Number(d.totalSupply ?? d.total_supply ?? 0);
+        const claimedCount = Number(d.claimedCount ?? 0);
+        // Already owned?
+        if (invSnap.exists || auditSnap.exists) {
+            return { status: "already_claimed" };
+        }
+        // Supply check (0 or missing = unlimited)
+        if (totalSupply > 0 && claimedCount >= totalSupply) {
+            return { status: "sold_out" };
+        }
+        // Next serial (1-based)
+        const nextSerial = totalSupply > 0 ? (claimedCount + 1) : (claimedCount + 1);
+        // Write inventory doc for user (server-only per rules)
+        tx.set(invRef, {
+            cardId,
+            name: d.name ?? cardId,
+            terpene: d.terpene ?? "",
+            rarity: d.rarity ?? "regular",
+            frontPath: d.frontPath ?? "",
+            backPath: d.backPath ?? "",
+            version: Number(d.version ?? 1),
+            serial: nextSerial,
+            claimedAt: firestore_1.FieldValue.serverTimestamp(),
+        });
+        // Increment global counter + lastClaimedAt
+        tx.set(cardRef, {
+            claimedCount: firestore_1.FieldValue.increment(1),
+            lastClaimedAt: firestore_1.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        // Audit (prevents dupes)
+        tx.set(auditRef, {
+            uid, cardId,
+            serial: nextSerial,
+            ts: firestore_1.FieldValue.serverTimestamp(),
+            type: "claim",
+        }, { merge: false });
+        logger.info("claimCollectorCard", { uid, cardId, serial: nextSerial });
+        return { status: "claimed", serial: nextSerial };
+    });
 });

@@ -1,4 +1,11 @@
 // lib/services/collector_card_repository.dart
+//
+// Production-ready repo for Collector Cards.
+// - Index-friendly catalog query (clear error messages)
+// - Robust getByIds() with trimming, de-duping, 10-id chunking
+// - Joined stream with graceful degradation (never dies on transient errors)
+// - Stable ordering using serial + documentId fallbacks
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/collector_card.dart';
@@ -11,8 +18,8 @@ class CollectorCardRepository {
 
   final FirebaseFirestore _db;
 
-  /// One-shot catalog fetch (durable: reads 'cards' with frontPath/backPath/artVersion).
-  /// NOTE: Combining `where` + `orderBy('name')` may require a composite index in Firestore.
+  /// One-shot catalog fetch from the durable `cards` collection.
+  /// NOTE: If you combine where()+orderBy('name'), Firestore may ask for a composite index.
   Future<List<CollectorCard>> fetchCatalog({
     bool onlyEnabled = true,
     bool onlyLive = false,
@@ -28,31 +35,40 @@ class CollectorCardRepository {
           .map((d) => CollectorCard.fromFirestore(d.id, d.data()))
           .toList();
     } on FirebaseException catch (e) {
-      // Surface a clear message up the stack; caller decides how to show it.
-      throw StateError('fetchCatalog failed: ${e.message ?? e.code}');
+      // Include context to make index/debug issues obvious at a glance.
+      throw StateError(
+        'fetchCatalog(cards, enabled=$onlyEnabled, live=$onlyLive) failed: ${e.message ?? e.code}',
+      );
     }
   }
 
-  /// Stream the current user’s owned cards.
+  /// Stream the current user’s raw owned cards, ordered deterministically.
   Stream<List<UserCard>> streamUserCards(String uid) {
     final col = _db.collection('user_cards').doc(uid).collection('cards');
-    return col.orderBy('serial').snapshots().map(
-          (qs) => qs.docs
-              .map((d) => UserCard.fromFirestore(d.id, d.data()))
-              .toList(),
-        );
+    return col
+        .orderBy('serial')
+        .orderBy(FieldPath.documentId) // stabilizes when serial is missing/duplicated
+        .snapshots()
+        .map((qs) => qs.docs
+            .map((d) => UserCard.fromFirestore(d.id, d.data()))
+            .toList());
   }
 
-  /// Batch fetch catalog docs by id (chunks of 10 due to Firestore whereIn limits).
+  /// Batch fetch catalog docs by id (10 at a time due to Firestore whereIn limits).
   Future<Map<String, CollectorCard>> getByIds(List<String> ids) async {
     final Map<String, CollectorCard> out = {};
-    if (ids.isEmpty) return out;
+    // Trim, de-dup, and purge empties up-front.
+    final clean = <String>{
+      for (final s in ids) s.trim(),
+    }..removeWhere((s) => s.isEmpty);
 
+    if (clean.isEmpty) return out;
+
+    final list = clean.toList();
     try {
-      for (var i = 0; i < ids.length; i += 10) {
-        // ✅ Safe integer end bound (no .clamp bug)
-        final end = (i + 10 <= ids.length) ? i + 10 : ids.length;
-        final chunk = ids.sublist(i, end);
+      for (var i = 0; i < list.length; i += 10) {
+        final end = (i + 10 <= list.length) ? i + 10 : list.length;
+        final chunk = list.sublist(i, end);
 
         final qs = await _db
             .collection('cards')
@@ -71,43 +87,56 @@ class CollectorCardRepository {
 
   /// Joined stream: owned user cards + catalog art/metadata → `OwnedWithArt`.
   ///
-  /// Efficient behavior:
-  /// - Listens to owned-card changes.
-  /// - Caches catalog lookups across emissions (delta fetch).
-  /// - Skips owned cards whose catalog doc is missing (malformed data won’t crash UI).
+  /// Resilient behavior:
+  /// - Keeps a `lastGood` emission so transient Firestore errors don’t kill the stream.
+  /// - Delta fetches catalog docs and caches them across emissions.
+  /// - Skips owned cards missing a corresponding catalog doc (malformed data won’t crash UI).
   Stream<List<OwnedWithArt>> streamOwnedWithArt(String uid) {
     final Map<String, CollectorCard> catalogCache = {};
-
     final ownedCol =
         _db.collection('user_cards').doc(uid).collection('cards');
 
-    return ownedCol.orderBy('serial').snapshots().asyncMap((qs) async {
-      final ownedCards =
-          qs.docs.map((d) => UserCard.fromFirestore(d.id, d.data())).toList();
+    List<OwnedWithArt> lastGood = const [];
 
-      if (ownedCards.isEmpty) return <OwnedWithArt>[];
+    return ownedCol
+        .orderBy('serial')
+        .orderBy(FieldPath.documentId)
+        .snapshots()
+        .asyncMap((qs) async {
+      try {
+        final ownedCards =
+            qs.docs.map((d) => UserCard.fromFirestore(d.id, d.data())).toList();
 
-      // Determine which catalog ids we don't have cached yet.
-      final needed = ownedCards.map((o) => o.cardId).toSet()
-        ..removeWhere((id) => catalogCache.containsKey(id));
-
-      if (needed.isNotEmpty) {
-        final fetched = await getByIds(needed.toList());
-        catalogCache.addAll(fetched);
-      }
-
-      final joined = <OwnedWithArt>[];
-      for (final o in ownedCards) {
-        final cat = catalogCache[o.cardId];
-        if (cat != null) {
-          joined.add(OwnedWithArt(owned: o, catalog: cat));
+        if (ownedCards.isEmpty) {
+          lastGood = const [];
+          return lastGood;
         }
+
+        // Determine which catalog ids we don't have cached yet.
+        final needed = ownedCards.map((o) => o.cardId).toSet()
+          ..removeWhere(catalogCache.containsKey);
+
+        if (needed.isNotEmpty) {
+          final fetched = await getByIds(needed.toList());
+          catalogCache.addAll(fetched);
+        }
+
+        final joined = <OwnedWithArt>[];
+        for (final o in ownedCards) {
+          final cat = catalogCache[o.cardId];
+          if (cat != null) joined.add(OwnedWithArt(owned: o, catalog: cat));
+        }
+
+        lastGood = joined;
+        return joined;
+      } catch (_) {
+        // Degrade gracefully on transient errors; keep UX stable.
+        return lastGood;
       }
-      return joined;
     });
   }
 
-  /// (Optional) One-shot join: handy for detail screens/tests.
+  /// One-shot join for detail screens/tests.
   Future<List<OwnedWithArt>> fetchOwnedWithArtOnce(String uid) async {
     try {
       final qs = await _db
@@ -115,13 +144,13 @@ class CollectorCardRepository {
           .doc(uid)
           .collection('cards')
           .orderBy('serial')
+          .orderBy(FieldPath.documentId)
           .get();
 
-      final owned = qs.docs
-          .map((d) => UserCard.fromFirestore(d.id, d.data()))
-          .toList();
+      final owned =
+          qs.docs.map((d) => UserCard.fromFirestore(d.id, d.data())).toList();
 
-      if (owned.isEmpty) return <OwnedWithArt>[];
+      if (owned.isEmpty) return const <OwnedWithArt>[];
 
       final ids = owned.map((o) => o.cardId).toSet().toList();
       final catalog = await getByIds(ids);

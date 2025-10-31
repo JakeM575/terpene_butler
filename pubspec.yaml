@@ -24,7 +24,6 @@ dependencies:
   flutter_local_notifications: ^17.2.1
   timezone: ^0.9.3
   cached_network_image: ^3.4.1
-  flutter_native_timezone_updated_gradle: ^2.0.3
   image_gallery_saver: ^2.0.3
   permission_handler: ^11.3.1
   uuid: any

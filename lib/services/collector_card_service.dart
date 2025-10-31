@@ -95,27 +95,32 @@ class CollectorCardService {
           ? Map<String, dynamic>.from(resp.data as Map)
           : const <String, dynamic>{};
 
-      final status  = (data['status'] as String?) ?? 'success';
-      final display = (data['displaySerial'] as String?) ?? '';
+      final status = (data['status'] as String?) ?? '';
+      final serial = (data['serial'] as num?)?.toInt();
+      final display = (serial != null && serial > 0) ? '#${serial.toString().padLeft(3, '0')}' : '';
 
-      if (status == 'success') {
-        final msg = display.isNotEmpty
-            ? 'Butler Card Secured — $display'
-            : 'Butler Card Secured';
-        _luxSnack(context, msg);
-        track?.call('catalog_claim_result', {'status': 'success', 'displaySerial': display});
-        return true;
+      switch (status) {
+        case 'claimed':
+          _luxSnack(context, display.isNotEmpty ? 'Butler Card Secured — $display' : 'Butler Card Secured');
+          track?.call('catalog_claim_result', {'status': 'claimed', 'serial': serial ?? 0});
+          return true;
+        case 'already_claimed':
+          _luxSnack(context, 'Already in your Collection.', error: true);
+          track?.call('catalog_claim_result', {'status': 'already_claimed'});
+          return false;
+        case 'sold_out':
+          _luxSnack(context, 'This drop has sold out.', error: true);
+          track?.call('catalog_claim_result', {'status': 'sold_out'});
+          return false;
+        case 'closed':
+          _luxSnack(context, 'This drop isn’t live yet.', error: true);
+          track?.call('catalog_claim_result', {'status': 'closed'});
+          return false;
+        default:
+          _luxSnack(context, 'Unable to claim (status: ${status.isEmpty ? 'unknown' : status}).', error: true);
+          track?.call('catalog_claim_result', {'status': status.isEmpty ? 'unknown' : status});
+          return false;
       }
-
-      final friendly = switch (status) {
-        'duplicate' => 'Already in your Collection.',
-        'sold_out'  => 'This drop has sold out.',
-        'closed'    => 'This drop isn’t live yet.',
-        _           => 'Unable to claim (status: $status).',
-      };
-      _luxSnack(context, friendly, error: true);
-      track?.call('catalog_claim_result', {'status': status});
-      return false;
     } on FirebaseFunctionsException catch (e) {
       final msg = (e.code == 'failed-precondition')
           ? (e.message ?? 'Unlock required: rate 10 strains or favorite 15.')
@@ -129,7 +134,6 @@ class CollectorCardService {
       return false;
     }
   }
-
   // ────────────────────────────────────────────────────────────────────────────
   // Capture / Save / Share utilities
   // ────────────────────────────────────────────────────────────────────────────

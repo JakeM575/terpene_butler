@@ -1,18 +1,6 @@
-// android/build.gradle.kts  — project-level
+// android/build.gradle.kts  (root / project level)
 
-buildscript {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-    dependencies {
-        classpath("com.android.tools.build:gradle:8.6.0")
-        classpath("com.google.gms:google-services:4.4.2")
-        classpath(kotlin("gradle-plugin", version = "2.1.0"))
-    }
-}
-
+// Central repos for all modules
 allprojects {
     repositories {
         google()
@@ -20,21 +8,17 @@ allprojects {
     }
 }
 
+// Optional: keep your custom build dir relocation
 val newBuildDir: Directory =
-    rootProject.layout.buildDirectory
-        .dir("../../build")
-        .get()
+    rootProject.layout.buildDirectory.dir("../../build").get()
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
-    project.layout.buildDirectory.value(newSubprojectBuildDir)
+    layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
-subprojects {
-    project.evaluationDependsOn(":app")
-}
-
+// Standard clean
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

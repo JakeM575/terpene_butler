@@ -1,0 +1,66 @@
+// packages/flutter_native_timezone/android/build.gradle  (fixed for AGP 8.x)
+
+group 'com.whelksoft.flutter_native_timezone'
+version '1.0-SNAPSHOT'
+
+buildscript {
+    // Align with your app’s toolchain
+    ext.kotlin_version = '1.9.24'
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.6.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${kotlin_version}"
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+// ***** REQUIRED by AGP 8+: declare namespace *****
+android {
+    namespace "com.whelksoft.flutter_native_timezone"
+
+    // Match your app (feel free to keep these in sync with app/build.gradle)
+    compileSdkVersion 34
+
+    defaultConfig {
+        minSdkVersion 21
+        targetSdkVersion 34
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+
+    // AGP 8 uses the new lint block; 'lintOptions' is deprecated
+    lint {
+        disable 'InvalidPackage'
+    }
+
+    // AGP 8 uses Java 17 by default — be explicit
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:${kotlin_version}"
+    // No androidx test deps needed here for runtime; keep plugin lean.
+}

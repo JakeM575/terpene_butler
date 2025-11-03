@@ -28,10 +28,7 @@ class DefaultFirebaseOptions {
       case TargetPlatform.iOS:
         return ios;
       case TargetPlatform.macOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for macos - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return macos;
       case TargetPlatform.windows:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for windows - '
@@ -66,6 +63,17 @@ class DefaultFirebaseOptions {
     androidClientId: '612686844585-h1bp0n34u95mgsrf2kahe2uhtn15t9qp.apps.googleusercontent.com',
     iosClientId: '612686844585-8bo445t75j00na8fkh9s2ms1l3oltqqq.apps.googleusercontent.com',
     iosBundleId: 'com.terpenebutler.app',
+  );
+
+  static const FirebaseOptions macos = FirebaseOptions(
+    apiKey: 'AIzaSyBUM-a17Vy7cBCIQZKun2UEOshY59BaaQI',
+    appId: '1:612686844585:ios:c9c951fbdd1de0464d4fb8',
+    messagingSenderId: '612686844585',
+    projectId: 'terpene-butler',
+    storageBucket: 'terpene-butler.firebasestorage.app',
+    androidClientId: '612686844585-h1bp0n34u95mgsrf2kahe2uhtn15t9qp.apps.googleusercontent.com',
+    iosClientId: '612686844585-93ifbt58smlbmgca7o2n50g3kp3k0mod.apps.googleusercontent.com',
+    iosBundleId: 'com.terpenebutler.macos',
   );
 
 }

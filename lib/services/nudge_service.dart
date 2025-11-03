@@ -1,4 +1,15 @@
 // lib/services/nudge_service.dart
+//
+// Daily Butler “nudge” notifications (cross-platform, Android/iOS).
+// Compatible with flutter_local_notifications ^19.5.0.
+//
+// Highlights:
+//  - Proper tz initialization + explicit local zone mapping
+//  - Android channel creation (high importance)
+//  - Runtime permission requests (Android 13+ & iOS)
+//  - Uses required `androidScheduleMode` param (v19+)
+//  - No deprecated/removed params (e.g., uiLocalNotificationDateInterpretation)
+
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -6,7 +17,6 @@ import 'package:flutter_native_timezone/flutter_native_timezone.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
-/// Daily Butler “nudge” notifications (cross-platform, v17+ API).
 class NudgeService {
   NudgeService();
 
@@ -30,22 +40,21 @@ class NudgeService {
   }
 
   Future<void> _doInit() async {
-    // 1) Timezone DB + set local zone explicitly (prevents UTC drift)
+    // --- 1) Timezone DB + set local zone explicitly ---
     tzdata.initializeTimeZones();
     try {
       final name = await FlutterNativeTimezone.getLocalTimezone();
-      // Some iOS names (e.g., "America/Los_Angeles") map cleanly; older devices might return GMT offsets.
       tz.setLocalLocation(tz.getLocation(name));
       if (kDebugMode) debugPrint('🕰️ Nudge tz set to $name');
     } catch (e) {
-      // Fallback—tz.local still points to default; better than crashing.
       if (kDebugMode) debugPrint('🕰️ Nudge tz fallback: $e');
     }
 
-    // 2) Platform init
+    // --- 2) Platform initialization ---
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
 
     const iosInit = DarwinInitializationSettings(
+      // Ask later via requestPermissions()
       requestAlertPermission: false,
       requestBadgePermission: false,
       requestSoundPermission: false,
@@ -58,7 +67,7 @@ class NudgeService {
 
     await _fln.initialize(settings);
 
-    // 3) Ensure Android channel exists with high importance
+    // --- 3) Ensure Android channel exists w/ high importance ---
     if (Platform.isAndroid) {
       final impl = _fln.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
@@ -109,16 +118,17 @@ class NudgeService {
     assert(hour >= 0 && hour <= 23);
     assert(minute >= 0 && minute <= 59);
 
-    // Ask for permission up front; bails early if denied.
+    // Ask for permission up front; bail early if denied.
     final ok = await requestPermissions();
-    if (!ok && kDebugMode) {
-      debugPrint('🔕 Nudge not scheduled: permissions denied');
+    if (!ok) {
+      if (kDebugMode) debugPrint('🔕 Nudge not scheduled: permissions denied');
       return;
     }
 
     // Cancel any existing to avoid duplicates / stale schedules.
     await _fln.cancel(_nudgeId);
 
+    // --- Details per platform ---
     const android = AndroidNotificationDetails(
       _androidChannelId,
       _androidChannelName,
@@ -129,23 +139,28 @@ class NudgeService {
     );
 
     const ios = DarwinNotificationDetails(
-      interruptionLevel: InterruptionLevel.timeSensitive, // nudges fire more reliably
+      // Time-sensitive boosts delivery priority on iOS 15+
+      interruptionLevel: InterruptionLevel.timeSensitive,
       threadIdentifier: 'ttb.daily.nudge',
     );
 
+    // --- v19 API: androidScheduleMode is REQUIRED ---
     await _fln.zonedSchedule(
       _nudgeId,
       'The Terpene Butler',
       'Ready for a fresh recommendation?',
       _nextDaily(hour, minute),
       const NotificationDetails(android: android, iOS: ios),
-      matchDateTimeComponents: DateTimeComponents.time, // repeat daily
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
+      matchDateTimeComponents: DateTimeComponents.time,
+      // NOTE: No uiLocalNotificationDateInterpretation here (removed in v19 API)
     );
 
-    if (kDebugMode) debugPrint('✅ Nudge scheduled @ $hour:${minute.toString().padLeft(2, '0')} local');
+    if (kDebugMode) {
+      debugPrint(
+        '✅ Nudge scheduled @ $hour:${minute.toString().padLeft(2, '0')} (local)',
+      );
+    }
   }
 
   /// Cancel the daily nudge.

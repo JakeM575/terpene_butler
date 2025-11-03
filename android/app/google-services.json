@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "612686844585-jg2k77nbpfa10iv4bc9r8satfvtmfde8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.terpenebutler.app",
+            "certificate_hash": "d28b8df4d30cfca7335f633a26773a8ec8133369"
+          }
+        },
+        {
           "client_id": "612686844585-vgc6c7dpv1dftj6hdajffega4ksg19cj.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

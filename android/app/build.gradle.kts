@@ -1,3 +1,5 @@
+// android/app/build.gradle.kts
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,8 +9,9 @@ plugins {
 }
 
 import java.util.Properties
+import java.io.File
 
-// Load signing properties
+// --- Signing (release only) ---
 val keystorePropsFile = File(projectDir, "key.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) {
@@ -21,22 +24,23 @@ android {
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
+    // Java 17 + desugaring enabled
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
-
-    kotlinOptions {
-        jvmTarget = "11"
-    }
+    kotlinOptions { jvmTarget = "17" }
 
     defaultConfig {
         applicationId = "com.terpenebutler.app"
-        minSdk = flutter.minSdkVersion
+        minSdk = flutter.minSdkVersion // or flutter.minSdkVersion if it's >= 21
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Required when using core library desugaring with transitive libs
+        multiDexEnabled = true
     }
 
     signingConfigs {
@@ -60,23 +64,26 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
         debug {
-            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
 
-flutter {
-    source = "../.."
-}
+flutter { source = "../.." }
 
 dependencies {
+    // Desugaring lib (MUST be present because isCoreLibraryDesugaringEnabled = true)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
+    // Multidex runtime (MUST be present because multiDexEnabled = true)
+    implementation("androidx.multidex:multidex:2.0.1")
 }
